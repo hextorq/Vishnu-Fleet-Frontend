@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HexTorq IoT Live Dashboard</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #0b1020; color: #e8edf8; }
+    body { margin: 0; padding: 28px; max-width: 1100px; margin-inline: auto; }
+    h1 { margin: 0; font-size: 1.7rem; } .sub { color: #9caccc; margin: 6px 0 24px; }
+    #state { display: inline-block; padding: 5px 10px; border-radius: 99px; font-size: .85rem; font-weight: 700; background: #24314d; }
+    #state.ok { background: #123f32; color: #80f0c7; } #state.error { background: #52212c; color: #ffabb9; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 14px; }
+    .card { background: #151d31; border: 1px solid #263452; border-radius: 12px; padding: 17px; }
+    .label { color: #9caccc; font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; }
+    .value { margin-top: 8px; font-size: 1.35rem; font-weight: 700; word-break: break-word; }
+    .small { margin-top: 6px; color: #b7c3dc; font-size: .84rem; }
+    pre { overflow: auto; background: #0e1526; border: 1px solid #263452; border-radius: 12px; padding: 16px; line-height: 1.45; }
+    #map { height: 440px; border: 1px solid #263452; border-radius: 12px; overflow: hidden; background: #151d31; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>HexTorq IoT Live Dashboard</h1>
+    <p class="sub">Polling <code id="endpoint"></code> every second · <span id="state">CONNECTING</span></p>
+  </header>
+  <main class="grid">
+    <section class="card"><div class="label">Last packet</div><div class="value" id="packetAge">—</div><div class="small" id="receivedAt">Waiting for data</div></section>
+    <section class="card"><div class="label">Distance</div><div class="value" id="distance">—</div><div class="small" id="distanceStatus">—</div></section>
+    <section class="card"><div class="label">GPS fix</div><div class="value" id="gpsFix">—</div><div class="small" id="gpsPosition">—</div></section>
+    <section class="card"><div class="label">GPS quality</div><div class="value" id="satellites">—</div><div class="small" id="gpsQuality">—</div></section>
+    <section class="card"><div class="label">Movement</div><div class="value" id="speed">—</div><div class="small" id="course">—</div></section>
+    <section class="card"><div class="label">Device / server</div><div class="value" id="device">—</div><div class="small" id="server">—</div></section>
+  </main>
+  <h2>Live location</h2>
+  <div id="map" aria-label="Live GPS location map"></div>
+  <h2>Latest payload</h2>
+  <pre id="raw">Waiting for telemetry…</pre>
+
+  <script>
+    const API_BASE = 'https://api.hextorq.tech/vishnu-fleet';
+    const $ = (id) => document.getElementById(id);
+    let map, marker, pendingPosition;
+    $('endpoint').textContent = API_BASE + '/status';
+    const value = (v, suffix = '') => v === undefined || v === null || v === '' ? '—' : `${v}${suffix}`;
+    const age = (iso) => {
+      if (!iso) return 'No packets yet';
+      const seconds = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+      return seconds < 60 ? `${seconds}s ago` : `${Math.floor(seconds / 60)}m ${seconds % 60}s ago`;
+    };
+    function render(data) {
+      const d = data.latest || {};
+      const distance = d.distance || {}, gps = d.gps || {}, server = data.server || {};
+      $('state').textContent = 'LIVE'; $('state').className = 'ok';
+      $('packetAge').textContent = age(d.received); $('receivedAt').textContent = d.received ? new Date(d.received).toLocaleString() : 'Waiting for data';
+      $('distance').textContent = value(distance.cm, ' cm'); $('distanceStatus').textContent = value(distance.status);
+      $('gpsFix').textContent = gps.fix ? 'FIX ACQUIRED' : 'NO FIX'; $('gpsPosition').textContent = gps.fix ? `${value(gps.lat)}, ${value(gps.lng)}` : 'GPS coordinates unavailable';
+      $('satellites').textContent = value(gps.satellites, ' satellites'); $('gpsQuality').textContent = `HDOP ${value(gps.hdop)} · Alt ${value(gps.alt_m, ' m')}`;
+      $('speed').textContent = value(gps.speed_kmph, ' km/h'); $('course').textContent = `Course ${value(gps.course_deg, '°')} · GPS UTC ${value(gps.utc)}`;
+      $('device').textContent = `Boot ${value(d.boot)} · #${value(d.seq)}`; $('server').textContent = `${value(server.received_count)} packets since start`;
+      if (gps.fix && Number.isFinite(gps.lat) && Number.isFinite(gps.lng)) updateMap({ lat: gps.lat, lng: gps.lng });
+      $('raw').textContent = JSON.stringify(data, null, 2);
+    }
+    function updateMap(position) {
+      pendingPosition = position;
+      if (!map || !marker) return;
+      marker.setPosition(position);
+      map.panTo(position);
+    }
+    window.initIoTMap = function () {
+      const fallback = { lat: 10.8796735, lng: 76.9287075 };
+      map = new google.maps.Map($('map'), {
+        center: fallback,
+        zoom: 17,
+        mapTypeId: 'roadmap',
+        streetViewControl: false,
+        fullscreenControl: true,
+        mapTypeControl: true,
+        mapTypeControlOptions: { mapTypeIds: ['roadmap', 'satellite'] },
+      });
+      marker = new google.maps.Marker({ map, position: pendingPosition || fallback, title: 'Live IoT device' });
+      if (pendingPosition) updateMap(pendingPosition);
+    };
+    async function refresh() {
+      try {
+        const response = await fetch(API_BASE + '/status', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        render(await response.json());
+      } catch (error) {
+        $('state').textContent = 'OFFLINE'; $('state').className = 'error';
+        $('raw').textContent = `Unable to load live telemetry: ${error.message}`;
+      }
+    }
+    refresh(); setInterval(refresh, 1000);
+  </script>
+  <script src="https://maps.googleapis.com/maps/api/js?libraries=maps&key=AIzaSyDEyPrTtrMkAYeqRVROW7n1a7J3XwfFFH0&v=weekly&map_ids=&language=en&region=US&auth_referrer_policy=origin&callback=initIoTMap" async defer></script>
+</body>
+</html>
