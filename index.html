@@ -5,26 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HexTorq IoT Live Dashboard</title>
   <style>
-    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #0b1020; color: #e8edf8; }
-    body { margin: 0; padding: 28px; max-width: 1100px; margin-inline: auto; }
-    h1 { margin: 0; font-size: 1.7rem; } .sub { color: #9caccc; margin: 6px 0 24px; }
-    #state { display: inline-block; padding: 5px 10px; border-radius: 99px; font-size: .85rem; font-weight: 700; background: #24314d; }
-    #state.ok { background: #123f32; color: #80f0c7; } #state.error { background: #52212c; color: #ffabb9; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 14px; }
-    .card { background: #151d31; border: 1px solid #263452; border-radius: 12px; padding: 17px; }
-    .label { color: #9caccc; font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; }
-    .value { margin-top: 8px; font-size: 1.35rem; font-weight: 700; word-break: break-word; }
-    .small { margin-top: 6px; color: #b7c3dc; font-size: .84rem; }
-    pre { overflow: auto; background: #0e1526; border: 1px solid #263452; border-radius: 12px; padding: 16px; line-height: 1.45; }
-    #map { height: 440px; border: 1px solid #263452; border-radius: 12px; overflow: hidden; background: #151d31; }
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #070b16; color: #edf4ff; }
+    * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; padding: 28px; background: radial-gradient(circle at 10% 0%, #15295d 0, transparent 30%), radial-gradient(circle at 90% 12%, #0d4e55 0, transparent 26%), #070b16; }
+    body::before { content: ''; position: fixed; inset: 0; pointer-events: none; opacity: .18; background-image: linear-gradient(#35517b 1px, transparent 1px), linear-gradient(90deg, #35517b 1px, transparent 1px); background-size: 36px 36px; mask-image: linear-gradient(to bottom, black, transparent 75%); }
+    .shell { position: relative; max-width: 1300px; margin: auto; } .hero { display: flex; justify-content: space-between; gap: 24px; align-items: start; margin: 16px 0 30px; } .eyebrow { color: #69dcff; font-size: .72rem; font-weight: 800; letter-spacing: .17em; text-transform: uppercase; }
+    h1 { margin: 7px 0; font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1; letter-spacing: -.055em; } .sub { color: #99aac7; margin: 0; font-size: .9rem; } code { color: #71e1ff; }
+    #state { display: inline-block; padding: 8px 12px; border-radius: 99px; font-size: .76rem; letter-spacing: .1em; font-weight: 800; background: #27344e; } #state.ok { background: #0b4b42; color: #89ffe0; box-shadow: 0 0 22px #10dba855; } #state.error { background: #632536; color: #ffb3be; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; } .card, .panel, .gauge-card { background: linear-gradient(145deg, #151d35e8, #0e1528e8); border: 1px solid #304264; box-shadow: 0 18px 50px #0000003d; border-radius: 18px; }
+    .card { padding: 17px; min-height: 125px; position: relative; overflow: hidden; } .card::after { content: ''; position: absolute; width: 80px; height: 2px; top: 0; left: 18px; background: linear-gradient(90deg, #66dfff, transparent); }.label { color: #8799bb; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; }.value { margin-top: 12px; font-size: 1.3rem; font-weight: 750; word-break: break-word; }.small { margin-top: 8px; color: #b5c4dc; font-size: .79rem; line-height: 1.4; }
+    .layout { display: grid; grid-template-columns: 1.4fr .9fr; gap: 14px; margin-top: 14px; } .panel { padding: 19px; } .panel-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }.panel-title h2 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }.panel-title span { color: #7185aa; font-size: .76rem; }
+    #telemetryChart { display: block; width: 100%; height: 270px; } .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }.gauge-card { padding: 12px 5px; text-align: center; }.gauge { width: 112px; max-width: 100%; }.gauge-track { fill: none; stroke: #273651; stroke-width: 10; }.gauge-progress { fill: none; stroke: url(#gaugeGradient); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 251.2; stroke-dashoffset: 251.2; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .5s ease; }.gauge-value { fill: #f1f6ff; font-size: 16px; font-weight: 800; text-anchor: middle; }.gauge-label { fill: #8fa2c4; font-size: 8px; letter-spacing: .8px; text-anchor: middle; text-transform: uppercase; }.gauge-caption { color: #94a7c9; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+    .map-panel { margin-top: 14px; padding: 0; overflow: hidden; }.map-head { padding: 19px 19px 0; } #map { height: 470px; margin-top: 14px; background: #111a2f; } details { margin-top: 14px; } summary { cursor: pointer; color: #9db3da; font-weight: 700; }.raw-panel { padding: 18px; } pre { margin: 14px 0 0; max-height: 360px; overflow: auto; background: #080d1a; border: 1px solid #263858; border-radius: 12px; padding: 16px; color: #b9d6e9; line-height: 1.45; font-size: .78rem; }
+    @media (max-width: 820px) { body { padding: 18px; }.hero, .layout { grid-template-columns: 1fr; display: grid; }.hero { gap: 12px; } #map { height: 380px; } }
   </style>
 </head>
 <body>
-  <header>
-    <h1>HexTorq IoT Live Dashboard</h1>
-    <p class="sub">Polling <code id="endpoint"></code> every second · <span id="state">CONNECTING</span></p>
+  <div class="shell">
+  <header class="hero">
+    <div><div class="eyebrow">HexTorq / Vishnu Fleet</div><h1>Fleet Command Center</h1><p class="sub">Polling <code id="endpoint"></code> every second</p></div>
+    <span id="state">CONNECTING</span>
   </header>
-  <main class="grid">
+  <main class="kpi-grid">
     <section class="card"><div class="label">Last packet</div><div class="value" id="packetAge">—</div><div class="small" id="receivedAt">Waiting for data</div></section>
     <section class="card"><div class="label">Distance</div><div class="value" id="distance">—</div><div class="small" id="distanceStatus">—</div></section>
     <section class="card"><div class="label">GPS fix</div><div class="value" id="gpsFix">—</div><div class="small" id="gpsPosition">—</div></section>
@@ -33,10 +34,17 @@
     <section class="card"><div class="label">Device / server</div><div class="value" id="device">—</div><div class="small" id="server">—</div></section>
     <section class="card"><div class="label">Route distance</div><div class="value" id="traceDistance">0.00 km</div><div class="small" id="roadDistance">Road distance from start: waiting for movement</div></section>
   </main>
-  <h2>Live location</h2>
-  <div id="map" aria-label="Live GPS location map"></div>
-  <h2>Latest payload</h2>
-  <pre id="raw">Waiting for telemetry…</pre>
+  <section class="layout">
+    <section class="panel"><div class="panel-title"><h2>Live telemetry trend</h2><span>Distance cm · Speed km/h</span></div><canvas id="telemetryChart" aria-label="Live telemetry chart"></canvas></section>
+    <section class="panel"><div class="panel-title"><h2>Fleet health</h2><span>Real-time quality</span></div><div class="gauge-grid">
+      <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><defs><linearGradient id="gaugeGradient" x1="0" x2="1"><stop stop-color="#54e6ff"/><stop offset="1" stop-color="#8c71ff"/></linearGradient></defs><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="gpsGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="gpsGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">GPS</text></svg><div class="gauge-caption">GPS confidence</div></div>
+      <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="freshGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="freshGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">LIVE</text></svg><div class="gauge-caption">Data freshness</div></div>
+      <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="speedGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="speedGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">KM/H</text></svg><div class="gauge-caption">Speed scale</div></div>
+    </div></section>
+  </section>
+  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Blue trace = recorded GPS route</span></div><div id="map" aria-label="Live GPS location map"></div></section>
+  <details class="panel raw-panel"><summary>Inspect latest raw telemetry payload</summary><pre id="raw">Waiting for telemetry…</pre></details>
+  </div>
 
   <script>
     const API_BASE = 'https://api.hextorq.tech/vishnu-fleet';
@@ -47,6 +55,8 @@
     const ROAD_DISTANCE_INTERVAL_MS = 30000;
     let traceMeters = 0;
     let lastRoadDistanceAt = 0;
+    const samples = [];
+    let lastSampleKey = '';
     $('endpoint').textContent = API_BASE + '/status';
     const value = (v, suffix = '') => v === undefined || v === null || v === '' ? '—' : `${v}${suffix}`;
     const age = (iso) => {
@@ -54,6 +64,47 @@
       const seconds = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
       return seconds < 60 ? `${seconds}s ago` : `${Math.floor(seconds / 60)}m ${seconds % 60}s ago`;
     };
+    function setGauge(gaugeID, valueID, percent, label) {
+      const safePercent = Math.max(0, Math.min(100, percent || 0));
+      $(gaugeID).style.strokeDashoffset = 251.2 - (251.2 * safePercent / 100);
+      $(valueID).textContent = label;
+    }
+    function addSample(d, distance, gps) {
+      const key = `${d.boot}-${d.seq}`;
+      if (!d.seq || key === lastSampleKey) return;
+      lastSampleKey = key;
+      samples.push({ distance: Number(distance.cm), speed: Number(gps.speed_kmph), at: new Date(d.received) });
+      if (samples.length > 60) samples.shift();
+      drawTelemetryChart();
+    }
+    function drawTelemetryChart() {
+      const canvas = $('telemetryChart');
+      const context = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, rect.width * ratio); canvas.height = Math.max(1, rect.height * ratio);
+      context.scale(ratio, ratio);
+      const width = rect.width, height = rect.height, left = 38, right = 14, top = 26, bottom = 28;
+      context.clearRect(0, 0, width, height);
+      context.strokeStyle = '#304264'; context.lineWidth = 1;
+      for (let i = 0; i < 5; i++) { const y = top + (height - top - bottom) * i / 4; context.beginPath(); context.moveTo(left, y); context.lineTo(width - right, y); context.stroke(); }
+      context.font = '11px Inter, sans-serif'; context.fillStyle = '#86a0c8'; context.fillText('● Distance', left, 13); context.fillStyle = '#a68cff'; context.fillText('● Speed', left + 78, 13);
+      if (!samples.length) { context.fillStyle = '#8295b6'; context.fillText('Waiting for live sensor samples…', left, height / 2); return; }
+      const plot = (field, color) => {
+        const values = samples.map((sample) => Number.isFinite(sample[field]) ? sample[field] : 0);
+        let min = Math.min(...values), max = Math.max(...values); if (min === max) { min -= 1; max += 1; }
+        const pad = (max - min) * .15; min -= pad; max += pad;
+        context.strokeStyle = color; context.lineWidth = 2.5; context.beginPath();
+        values.forEach((number, index) => {
+          const x = left + (width - left - right) * (values.length === 1 ? 1 : index / (values.length - 1));
+          const y = top + (height - top - bottom) * (1 - (number - min) / (max - min));
+          index ? context.lineTo(x, y) : context.moveTo(x, y);
+        }); context.stroke();
+      };
+      plot('distance', '#58dcff'); plot('speed', '#a68cff');
+      context.fillStyle = '#7990b6'; context.fillText(`${samples.length} samples`, left, height - 8);
+    }
+    window.addEventListener('resize', drawTelemetryChart);
     function render(data) {
       const d = data.latest || {};
       const distance = d.distance || {}, gps = d.gps || {}, server = data.server || {};
@@ -64,6 +115,12 @@
       $('satellites').textContent = value(gps.satellites, ' satellites'); $('gpsQuality').textContent = `HDOP ${value(gps.hdop)} · Alt ${value(gps.alt_m, ' m')}`;
       $('speed').textContent = value(gps.speed_kmph, ' km/h'); $('course').textContent = `Course ${value(gps.course_deg, '°')} · GPS UTC ${value(gps.utc)}`;
       $('device').textContent = `Boot ${value(d.boot)} · #${value(d.seq)}`; $('server').textContent = `${value(server.received_count)} packets since start`;
+      const packetAgeSeconds = d.received ? Math.max(0, (Date.now() - new Date(d.received)) / 1000) : 99;
+      const gpsConfidence = gps.fix ? Math.max(5, Math.min(100, 100 - (Number(gps.hdop) || 5) * 15)) : 0;
+      setGauge('gpsGauge', 'gpsGaugeValue', gpsConfidence, `${Math.round(gpsConfidence)}%`);
+      setGauge('freshGauge', 'freshGaugeValue', 100 - packetAgeSeconds * 20, packetAgeSeconds < 1 ? 'NOW' : `${Math.round(packetAgeSeconds)}s`);
+      setGauge('speedGauge', 'speedGaugeValue', Number(gps.speed_kmph) / 0.6, `${Number(gps.speed_kmph || 0).toFixed(1)}`);
+      addSample(d, distance, gps);
       if (gps.fix && Number.isFinite(gps.lat) && Number.isFinite(gps.lng)) recordPosition({ lat: gps.lat, lng: gps.lng });
       $('raw').textContent = JSON.stringify(data, null, 2);
     }
