@@ -14,7 +14,7 @@
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; } .card, .panel, .gauge-card { background: linear-gradient(145deg, #151d35e8, #0e1528e8); border: 1px solid #304264; box-shadow: 0 18px 50px #0000003d; border-radius: 18px; }
     .card { padding: 17px; min-height: 125px; position: relative; overflow: hidden; } .card::after { content: ''; position: absolute; width: 80px; height: 2px; top: 0; left: 18px; background: linear-gradient(90deg, #66dfff, transparent); }.label { color: #8799bb; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; }.value { margin-top: 12px; font-size: 1.3rem; font-weight: 750; word-break: break-word; }.small { margin-top: 8px; color: #b5c4dc; font-size: .79rem; line-height: 1.4; }
     .layout { display: grid; grid-template-columns: 1.4fr .9fr; gap: 14px; margin-top: 14px; } .panel { padding: 19px; } .panel-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }.panel-title h2 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }.panel-title span { color: #7185aa; font-size: .76rem; }
-    #telemetryChart { display: block; width: 100%; height: 270px; } .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }.gauge-card { padding: 12px 5px; text-align: center; }.gauge { width: 112px; max-width: 100%; }.gauge-track { fill: none; stroke: #273651; stroke-width: 10; }.gauge-progress { fill: none; stroke: url(#gaugeGradient); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 251.2; stroke-dashoffset: 251.2; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .5s ease; }.gauge-value { fill: #f1f6ff; font-size: 16px; font-weight: 800; text-anchor: middle; }.gauge-label { fill: #8fa2c4; font-size: 8px; letter-spacing: .8px; text-anchor: middle; text-transform: uppercase; }.gauge-caption { color: #94a7c9; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+    #telemetryChart { display: block; width: 100%; height: 300px; } .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }.gauge-card { padding: 12px 5px; text-align: center; }.gauge { width: 112px; max-width: 100%; }.gauge-track { fill: none; stroke: #273651; stroke-width: 10; }.gauge-progress { fill: none; stroke: url(#gaugeGradient); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 251.2; stroke-dashoffset: 251.2; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .5s ease; }.gauge-value { fill: #f1f6ff; font-size: 16px; font-weight: 800; text-anchor: middle; }.gauge-label { fill: #8fa2c4; font-size: 8px; letter-spacing: .8px; text-anchor: middle; text-transform: uppercase; }.gauge-caption { color: #94a7c9; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
     .map-panel { margin-top: 14px; padding: 0; overflow: hidden; }.map-head { padding: 19px 19px 0; } #map { height: 470px; margin-top: 14px; background: #111a2f; } details { margin-top: 14px; } summary { cursor: pointer; color: #9db3da; font-weight: 700; }.raw-panel { padding: 18px; } pre { margin: 14px 0 0; max-height: 360px; overflow: auto; background: #080d1a; border: 1px solid #263858; border-radius: 12px; padding: 16px; color: #b9d6e9; line-height: 1.45; font-size: .78rem; }
     @media (max-width: 820px) { body { padding: 18px; }.hero, .layout { grid-template-columns: 1fr; display: grid; }.hero { gap: 12px; } #map { height: 380px; } }
   </style>
@@ -35,7 +35,7 @@
     <section class="card"><div class="label">Route distance</div><div class="value" id="traceDistance">0.00 km</div><div class="small" id="roadDistance">Road distance from start: waiting for movement</div></section>
   </main>
   <section class="layout">
-    <section class="panel"><div class="panel-title"><h2>Live telemetry trend</h2><span>Distance cm · Speed km/h</span></div><canvas id="telemetryChart" aria-label="Live telemetry chart"></canvas></section>
+    <section class="panel"><div class="panel-title"><h2>Live telemetry trend</h2><span>Last 60 sensor readings</span></div><canvas id="telemetryChart" aria-label="Live telemetry chart: distance in centimetres and speed in kilometres per hour over time"></canvas></section>
     <section class="panel"><div class="panel-title"><h2>Fleet health</h2><span>Real-time quality</span></div><div class="gauge-grid">
       <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><defs><linearGradient id="gaugeGradient" x1="0" x2="1"><stop stop-color="#54e6ff"/><stop offset="1" stop-color="#8c71ff"/></linearGradient></defs><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="gpsGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="gpsGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">GPS</text></svg><div class="gauge-caption">GPS confidence</div></div>
       <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="freshGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="freshGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">LIVE</text></svg><div class="gauge-caption">Data freshness</div></div>
@@ -84,25 +84,58 @@
       const ratio = window.devicePixelRatio || 1;
       canvas.width = Math.max(1, rect.width * ratio); canvas.height = Math.max(1, rect.height * ratio);
       context.scale(ratio, ratio);
-      const width = rect.width, height = rect.height, left = 38, right = 14, top = 26, bottom = 28;
+      const width = rect.width, height = rect.height, left = 48, right = 48, top = 46, bottom = 42;
+      const plotWidth = width - left - right, plotHeight = height - top - bottom;
       context.clearRect(0, 0, width, height);
-      context.strokeStyle = '#304264'; context.lineWidth = 1;
-      for (let i = 0; i < 5; i++) { const y = top + (height - top - bottom) * i / 4; context.beginPath(); context.moveTo(left, y); context.lineTo(width - right, y); context.stroke(); }
-      context.font = '11px Inter, sans-serif'; context.fillStyle = '#86a0c8'; context.fillText('● Distance', left, 13); context.fillStyle = '#a68cff'; context.fillText('● Speed', left + 78, 13);
+      context.font = '600 11px Inter, sans-serif';
+      context.fillStyle = '#58dcff'; context.fillText('●  Distance (cm)', left, 18);
+      context.fillStyle = '#a68cff'; context.fillText('●  Speed (km/h)', left + 126, 18);
+      context.fillStyle = '#7990b6'; context.textAlign = 'right'; context.fillText(`${samples.length}/60 readings`, width - right, 18); context.textAlign = 'left';
       if (!samples.length) { context.fillStyle = '#8295b6'; context.fillText('Waiting for live sensor samples…', left, height / 2); return; }
-      const plot = (field, color) => {
+      const rangeFor = (field) => {
         const values = samples.map((sample) => Number.isFinite(sample[field]) ? sample[field] : 0);
-        let min = Math.min(...values), max = Math.max(...values); if (min === max) { min -= 1; max += 1; }
-        const pad = (max - min) * .15; min -= pad; max += pad;
-        context.strokeStyle = color; context.lineWidth = 2.5; context.beginPath();
-        values.forEach((number, index) => {
-          const x = left + (width - left - right) * (values.length === 1 ? 1 : index / (values.length - 1));
-          const y = top + (height - top - bottom) * (1 - (number - min) / (max - min));
-          index ? context.lineTo(x, y) : context.moveTo(x, y);
-        }); context.stroke();
+        let min = Math.min(...values), max = Math.max(...values);
+        if (min === max) { min -= 1; max += 1; }
+        const padding = Math.max((max - min) * .12, field === 'speed' ? .25 : 1);
+        return { min: Math.max(0, min - padding), max: max + padding, values };
       };
-      plot('distance', '#58dcff'); plot('speed', '#a68cff');
-      context.fillStyle = '#7990b6'; context.fillText(`${samples.length} samples`, left, height - 8);
+      const distanceRange = rangeFor('distance'), speedRange = rangeFor('speed');
+      context.strokeStyle = '#304264'; context.lineWidth = 1; context.font = '10px Inter, sans-serif';
+      for (let i = 0; i < 5; i++) {
+        const fraction = i / 4, y = top + plotHeight * fraction;
+        context.beginPath(); context.moveTo(left, y); context.lineTo(width - right, y); context.stroke();
+        const distanceLabel = distanceRange.max - (distanceRange.max - distanceRange.min) * fraction;
+        const speedLabel = speedRange.max - (speedRange.max - speedRange.min) * fraction;
+        context.fillStyle = '#58dcff'; context.textAlign = 'right'; context.fillText(distanceLabel.toFixed(distanceLabel < 10 ? 1 : 0), left - 8, y + 3);
+        context.fillStyle = '#a68cff'; context.textAlign = 'left'; context.fillText(speedLabel.toFixed(1), width - right + 8, y + 3);
+      }
+      context.save(); context.translate(13, top + plotHeight / 2); context.rotate(-Math.PI / 2); context.fillStyle = '#58dcff'; context.textAlign = 'center'; context.fillText('Distance (cm)', 0, 0); context.restore();
+      context.save(); context.translate(width - 11, top + plotHeight / 2); context.rotate(Math.PI / 2); context.fillStyle = '#a68cff'; context.textAlign = 'center'; context.fillText('Speed (km/h)', 0, 0); context.restore();
+      context.fillStyle = '#8095ba'; context.textAlign = 'center';
+      const xLabels = Math.min(4, samples.length - 1);
+      for (let i = 0; i <= xLabels; i++) {
+        const index = xLabels ? Math.round((samples.length - 1) * i / xLabels) : 0;
+        const x = left + plotWidth * (samples.length === 1 ? 1 : index / (samples.length - 1));
+        const seconds = Math.max(0, Math.round((Date.now() - samples[index].at) / 1000));
+        context.fillText(seconds ? `−${seconds}s` : 'Now', x, height - 16);
+      }
+      context.fillStyle = '#8ba0c4'; context.fillText('Time', left + plotWidth / 2, height - 2); context.textAlign = 'left';
+      const drawSmoothLine = (range, color) => {
+        const points = range.values.map((number, index) => ({
+          x: left + plotWidth * (range.values.length === 1 ? 1 : index / (range.values.length - 1)),
+          y: top + plotHeight * (1 - (number - range.min) / (range.max - range.min)),
+        }));
+        if (points.length === 1) { context.fillStyle = color; context.beginPath(); context.arc(points[0].x, points[0].y, 4, 0, Math.PI * 2); context.fill(); return; }
+        context.beginPath(); context.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length - 1; i++) {
+          const midpointX = (points[i].x + points[i + 1].x) / 2, midpointY = (points[i].y + points[i + 1].y) / 2;
+          context.quadraticCurveTo(points[i].x, points[i].y, midpointX, midpointY);
+        }
+        context.lineTo(points.at(-1).x, points.at(-1).y);
+        context.strokeStyle = color; context.lineWidth = 3; context.lineJoin = 'round'; context.lineCap = 'round'; context.shadowColor = color; context.shadowBlur = 10; context.stroke(); context.shadowBlur = 0;
+        const final = points.at(-1); context.fillStyle = color; context.beginPath(); context.arc(final.x, final.y, 4, 0, Math.PI * 2); context.fill();
+      };
+      drawSmoothLine(distanceRange, '#58dcff'); drawSmoothLine(speedRange, '#a68cff');
     }
     window.addEventListener('resize', drawTelemetryChart);
     function render(data) {
