@@ -32,7 +32,7 @@
     <section class="card"><div class="label">GPS quality</div><div class="value" id="satellites">—</div><div class="small" id="gpsQuality">—</div></section>
     <section class="card"><div class="label">Movement</div><div class="value" id="speed">—</div><div class="small" id="course">—</div></section>
     <section class="card"><div class="label">Device / server</div><div class="value" id="device">—</div><div class="small" id="server">—</div></section>
-    <section class="card"><div class="label">Route distance</div><div class="value" id="traceDistance">0.00 km</div><div class="small" id="roadDistance">Road distance from start: waiting for movement</div></section>
+    <section class="card"><div class="label">Route distance</div><div class="value" id="traceDistance">0.00 km</div><div class="small" id="roadDistance">Loading saved route history…</div></section>
   </main>
   <section class="layout">
     <section class="panel"><div class="panel-title"><h2>Live telemetry trend</h2><span>Last 60 sensor readings</span></div><canvas id="telemetryChart" aria-label="Live telemetry chart: distance in centimetres and speed in kilometres per hour over time"></canvas></section>
@@ -55,6 +55,7 @@
     const ROAD_DISTANCE_INTERVAL_MS = 30000;
     let traceMeters = 0;
     let lastRoadDistanceAt = 0;
+    let historyLoaded = false;
     const samples = [];
     let lastSampleKey = '';
     $('endpoint').textContent = API_BASE + '/status';
@@ -165,12 +166,13 @@
       return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
     }
     function formatDistance(meters) { return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`; }
-    function recordPosition(position) {
+    function recordPosition(position, deferRender = false) {
       const last = route.at(-1);
       if (last && distanceBetween(last, position) < MIN_ROUTE_POINT_METERS) return;
       if (last) traceMeters += distanceBetween(last, position);
       route.push(position);
       $('traceDistance').textContent = formatDistance(traceMeters);
+      if (deferRender) return;
       if (route.length === 1 && startMarker) startMarker.setPosition(position);
       updateMap(position);
       updateRoadDistance(position);
@@ -180,6 +182,14 @@
       marker.setPosition(position);
       map.panTo(position);
       routeLine.setPath(route);
+    }
+    function fitRouteOnMap() {
+      if (!map || !marker || !route.length) return;
+      marker.setPosition(route.at(-1)); startMarker.setPosition(route[0]); routeLine.setPath(route);
+      if (route.length === 1) return map.panTo(route[0]);
+      const bounds = new google.maps.LatLngBounds();
+      route.forEach((point) => bounds.extend(point));
+      map.fitBounds(bounds, 48);
     }
     function updateRoadDistance(position) {
       if (!distanceService || route.length < 2 || Date.now() - lastRoadDistanceAt < ROAD_DISTANCE_INTERVAL_MS) return;
@@ -210,8 +220,24 @@
       startMarker = new google.maps.Marker({ map, position: firstPoint, title: 'Route start', label: 'S' });
       routeLine = new google.maps.Polyline({ map, path: route, geodesic: true, strokeColor: '#2775ff', strokeOpacity: 0.9, strokeWeight: 5 });
       distanceService = new google.maps.DistanceMatrixService();
-      if (route.length) { updateMap(route.at(-1)); updateRoadDistance(route.at(-1)); }
+      if (route.length) { updateMap(route.at(-1)); if (historyLoaded) fitRouteOnMap(); updateRoadDistance(route.at(-1)); }
     };
+    async function loadRouteHistory() {
+      try {
+        const response = await fetch(API_BASE + '/history?limit=10000', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const history = await response.json();
+        for (const point of history.points || []) recordPosition({ lat: point.lat, lng: point.lng }, true);
+        historyLoaded = true;
+        if (!route.length) { $('roadDistance').textContent = 'Road distance from start: no saved GPS route'; return; }
+        $('roadDistance').textContent = `${route.length.toLocaleString()} saved GPS points · road distance calculating…`;
+        fitRouteOnMap();
+        updateRoadDistance(route.at(-1));
+      } catch (error) {
+        $('roadDistance').textContent = 'Saved route history unavailable';
+        console.warn('Could not load route history:', error);
+      }
+    }
     async function refresh() {
       try {
         const response = await fetch(API_BASE + '/status', { cache: 'no-store' });
@@ -222,7 +248,12 @@
         $('raw').textContent = `Unable to load live telemetry: ${error.message}`;
       }
     }
-    refresh(); setInterval(refresh, 1000);
+    async function initializeDashboard() {
+      await loadRouteHistory();
+      await refresh();
+      setInterval(refresh, 1000);
+    }
+    initializeDashboard();
   </script>
   <script src="https://maps.googleapis.com/maps/api/js?libraries=maps,geometry&key=AIzaSyDEyPrTtrMkAYeqRVROW7n1a7J3XwfFFH0&v=weekly&map_ids=&language=en&region=US&auth_referrer_policy=origin&callback=initIoTMap" async defer></script>
 </body>
