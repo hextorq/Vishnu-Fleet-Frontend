@@ -12,7 +12,7 @@
     h1 { margin: 7px 0; font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1; letter-spacing: -.055em; } .sub { color: #99aac7; margin: 0; font-size: .9rem; } code { color: #71e1ff; }
     #state { display: inline-block; padding: 8px 12px; border-radius: 99px; font-size: .76rem; letter-spacing: .1em; font-weight: 800; background: #27344e; } #state.ok { background: #0b4b42; color: #89ffe0; box-shadow: 0 0 22px #10dba855; } #state.error { background: #632536; color: #ffb3be; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; } .card, .panel, .gauge-card { background: linear-gradient(145deg, #151d35e8, #0e1528e8); border: 1px solid #304264; box-shadow: 0 18px 50px #0000003d; border-radius: 18px; }
-    .card { padding: 17px; min-height: 125px; position: relative; overflow: hidden; } .card::after { content: ''; position: absolute; width: 80px; height: 2px; top: 0; left: 18px; background: linear-gradient(90deg, #66dfff, transparent); }.label { color: #8799bb; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; }.value { margin-top: 12px; font-size: 1.3rem; font-weight: 750; word-break: break-word; }.small { margin-top: 8px; color: #b5c4dc; font-size: .79rem; line-height: 1.4; }
+    .card { padding: 17px; min-height: 125px; position: relative; overflow: hidden; } .card::after { content: ''; position: absolute; width: 80px; height: 2px; top: 0; left: 18px; background: linear-gradient(90deg, #66dfff, transparent); }.label { color: #8799bb; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; }.value { margin-top: 12px; font-size: 1.3rem; font-weight: 750; word-break: break-word; }.small { margin-top: 8px; color: #b5c4dc; font-size: .79rem; line-height: 1.4; }.value-updated { animation: valueUpdate .52s cubic-bezier(.2,.8,.2,1); } @keyframes valueUpdate { 0% { opacity: .42; transform: translateY(5px); filter: blur(1.5px); } 100% { opacity: 1; transform: translateY(0); filter: blur(0); } }
     .layout { display: grid; grid-template-columns: 1.4fr .9fr; gap: 14px; margin-top: 14px; } .panel { padding: 19px; } .panel-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }.panel-title h2 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }.panel-title span { color: #7185aa; font-size: .76rem; }
     #telemetryChart { display: block; width: 100%; height: 300px; } .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }.gauge-card { padding: 12px 5px; text-align: center; }.gauge { width: 112px; max-width: 100%; }.gauge-track { fill: none; stroke: #273651; stroke-width: 10; }.gauge-progress { fill: none; stroke: url(#gaugeGradient); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 251.2; stroke-dashoffset: 251.2; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .5s ease; }.gauge-value { fill: #f1f6ff; font-size: 16px; font-weight: 800; text-anchor: middle; }.gauge-label { fill: #8fa2c4; font-size: 8px; letter-spacing: .8px; text-anchor: middle; text-transform: uppercase; }.gauge-caption { color: #94a7c9; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
     .map-panel { margin-top: 14px; padding: 0; overflow: hidden; }.map-head { padding: 19px 19px 0; } #map { height: 470px; margin-top: 14px; background: #111a2f; } details { margin-top: 14px; } summary { cursor: pointer; color: #9db3da; font-weight: 700; }.raw-panel { padding: 18px; } pre { margin: 14px 0 0; max-height: 360px; overflow: auto; background: #080d1a; border: 1px solid #263858; border-radius: 12px; padding: 16px; color: #b9d6e9; line-height: 1.45; font-size: .78rem; }
@@ -58,8 +58,18 @@
     let historyLoaded = false;
     const samples = [];
     let lastSampleKey = '';
+    let chartProgress = 1;
+    let chartFrame = null;
     $('endpoint').textContent = API_BASE + '/status';
     const value = (v, suffix = '') => v === undefined || v === null || v === '' ? '—' : `${v}${suffix}`;
+    function setLiveText(id, text) {
+      const element = $(id), next = String(text);
+      if (element.textContent === next) return;
+      element.textContent = next;
+      element.classList.remove('value-updated');
+      void element.offsetWidth;
+      element.classList.add('value-updated');
+    }
     const age = (iso) => {
       if (!iso) return 'No packets yet';
       const seconds = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
@@ -68,7 +78,7 @@
     function setGauge(gaugeID, valueID, percent, label) {
       const safePercent = Math.max(0, Math.min(100, percent || 0));
       $(gaugeID).style.strokeDashoffset = 251.2 - (251.2 * safePercent / 100);
-      $(valueID).textContent = label;
+      setLiveText(valueID, label);
     }
     function addSample(d, distance, gps) {
       const key = `${d.boot}-${d.seq}`;
@@ -76,7 +86,18 @@
       lastSampleKey = key;
       samples.push({ distance: Number(distance.cm), speed: Number(gps.speed_kmph), at: new Date(d.received) });
       if (samples.length > 60) samples.shift();
-      drawTelemetryChart();
+      animateTelemetryChart();
+    }
+    function animateTelemetryChart() {
+      const startedAt = performance.now(), duration = 760;
+      cancelAnimationFrame(chartFrame);
+      const frame = (now) => {
+        const elapsed = Math.min(1, (now - startedAt) / duration);
+        chartProgress = 1 - (1 - elapsed) ** 3;
+        drawTelemetryChart();
+        if (elapsed < 1) chartFrame = requestAnimationFrame(frame);
+      };
+      chartFrame = requestAnimationFrame(frame);
     }
     function drawTelemetryChart() {
       const canvas = $('telemetryChart');
@@ -94,10 +115,12 @@
       context.fillStyle = '#7990b6'; context.textAlign = 'right'; context.fillText(`${samples.length}/60 readings`, width - right, 18); context.textAlign = 'left';
       if (!samples.length) { context.fillStyle = '#8295b6'; context.fillText('Waiting for live sensor samples…', left, height / 2); return; }
       const rangeFor = (field) => {
-        const values = samples.map((sample) => Number.isFinite(sample[field]) ? sample[field] : 0);
-        let min = Math.min(...values), max = Math.max(...values);
+        const targetValues = samples.map((sample) => Number.isFinite(sample[field]) ? sample[field] : 0);
+        let min = Math.min(...targetValues), max = Math.max(...targetValues);
         if (min === max) { min -= 1; max += 1; }
         const padding = Math.max((max - min) * .12, field === 'speed' ? .25 : 1);
+        const values = [...targetValues];
+        if (values.length > 1 && chartProgress < 1) values[values.length - 1] = values[values.length - 2] + (values[values.length - 1] - values[values.length - 2]) * chartProgress;
         return { min: Math.max(0, min - padding), max: max + padding, values };
       };
       const distanceRange = rangeFor('distance'), speedRange = rangeFor('speed');
@@ -143,12 +166,12 @@
       const d = data.latest || {};
       const distance = d.distance || {}, gps = d.gps || {}, server = data.server || {};
       $('state').textContent = 'LIVE'; $('state').className = 'ok';
-      $('packetAge').textContent = age(d.received); $('receivedAt').textContent = d.received ? new Date(d.received).toLocaleString() : 'Waiting for data';
-      $('distance').textContent = value(distance.cm, ' cm'); $('distanceStatus').textContent = value(distance.status);
-      $('gpsFix').textContent = gps.fix ? 'FIX ACQUIRED' : 'NO FIX'; $('gpsPosition').textContent = gps.fix ? `${value(gps.lat)}, ${value(gps.lng)}` : 'GPS coordinates unavailable';
-      $('satellites').textContent = value(gps.satellites, ' satellites'); $('gpsQuality').textContent = `HDOP ${value(gps.hdop)} · Alt ${value(gps.alt_m, ' m')}`;
-      $('speed').textContent = value(gps.speed_kmph, ' km/h'); $('course').textContent = `Course ${value(gps.course_deg, '°')} · GPS UTC ${value(gps.utc)}`;
-      $('device').textContent = `Boot ${value(d.boot)} · #${value(d.seq)}`; $('server').textContent = `${value(server.received_count)} packets since start`;
+      setLiveText('packetAge', age(d.received)); setLiveText('receivedAt', d.received ? new Date(d.received).toLocaleString() : 'Waiting for data');
+      setLiveText('distance', value(distance.cm, ' cm')); setLiveText('distanceStatus', value(distance.status));
+      setLiveText('gpsFix', gps.fix ? 'FIX ACQUIRED' : 'NO FIX'); setLiveText('gpsPosition', gps.fix ? `${value(gps.lat)}, ${value(gps.lng)}` : 'GPS coordinates unavailable');
+      setLiveText('satellites', value(gps.satellites, ' satellites')); setLiveText('gpsQuality', `HDOP ${value(gps.hdop)} · Alt ${value(gps.alt_m, ' m')}`);
+      setLiveText('speed', value(gps.speed_kmph, ' km/h')); setLiveText('course', `Course ${value(gps.course_deg, '°')} · GPS UTC ${value(gps.utc)}`);
+      setLiveText('device', `Boot ${value(d.boot)} · #${value(d.seq)}`); setLiveText('server', `${value(server.received_count)} packets since start`);
       const packetAgeSeconds = d.received ? Math.max(0, (Date.now() - new Date(d.received)) / 1000) : 99;
       const gpsConfidence = gps.fix ? Math.max(5, Math.min(100, 100 - (Number(gps.hdop) || 5) * 15)) : 0;
       setGauge('gpsGauge', 'gpsGaugeValue', gpsConfidence, `${Math.round(gpsConfidence)}%`);
@@ -171,7 +194,7 @@
       if (last && distanceBetween(last, position) < MIN_ROUTE_POINT_METERS) return;
       if (last) traceMeters += distanceBetween(last, position);
       route.push(position);
-      $('traceDistance').textContent = formatDistance(traceMeters);
+      setLiveText('traceDistance', formatDistance(traceMeters));
       if (deferRender) return;
       if (route.length === 1 && startMarker) startMarker.setPosition(position);
       updateMap(position);
