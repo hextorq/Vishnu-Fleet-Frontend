@@ -31,6 +31,7 @@
     <section class="card"><div class="label">GPS quality</div><div class="value" id="satellites">—</div><div class="small" id="gpsQuality">—</div></section>
     <section class="card"><div class="label">Movement</div><div class="value" id="speed">—</div><div class="small" id="course">—</div></section>
     <section class="card"><div class="label">Device / server</div><div class="value" id="device">—</div><div class="small" id="server">—</div></section>
+    <section class="card"><div class="label">Route distance</div><div class="value" id="traceDistance">0.00 km</div><div class="small" id="roadDistance">Road distance from start: waiting for movement</div></section>
   </main>
   <h2>Live location</h2>
   <div id="map" aria-label="Live GPS location map"></div>
@@ -40,7 +41,12 @@
   <script>
     const API_BASE = 'https://api.hextorq.tech/vishnu-fleet';
     const $ = (id) => document.getElementById(id);
-    let map, marker, pendingPosition;
+    let map, marker, startMarker, routeLine, distanceService;
+    const route = [];
+    const MIN_ROUTE_POINT_METERS = 3;
+    const ROAD_DISTANCE_INTERVAL_MS = 30000;
+    let traceMeters = 0;
+    let lastRoadDistanceAt = 0;
     $('endpoint').textContent = API_BASE + '/status';
     const value = (v, suffix = '') => v === undefined || v === null || v === '' ? '—' : `${v}${suffix}`;
     const age = (iso) => {
@@ -58,14 +64,45 @@
       $('satellites').textContent = value(gps.satellites, ' satellites'); $('gpsQuality').textContent = `HDOP ${value(gps.hdop)} · Alt ${value(gps.alt_m, ' m')}`;
       $('speed').textContent = value(gps.speed_kmph, ' km/h'); $('course').textContent = `Course ${value(gps.course_deg, '°')} · GPS UTC ${value(gps.utc)}`;
       $('device').textContent = `Boot ${value(d.boot)} · #${value(d.seq)}`; $('server').textContent = `${value(server.received_count)} packets since start`;
-      if (gps.fix && Number.isFinite(gps.lat) && Number.isFinite(gps.lng)) updateMap({ lat: gps.lat, lng: gps.lng });
+      if (gps.fix && Number.isFinite(gps.lat) && Number.isFinite(gps.lng)) recordPosition({ lat: gps.lat, lng: gps.lng });
       $('raw').textContent = JSON.stringify(data, null, 2);
     }
+    function distanceBetween(a, b) {
+      const toRadians = (degrees) => degrees * Math.PI / 180;
+      const lat1 = toRadians(a.lat), lat2 = toRadians(b.lat);
+      const dLat = lat2 - lat1, dLng = toRadians(b.lng - a.lng);
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+      return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    }
+    function formatDistance(meters) { return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`; }
+    function recordPosition(position) {
+      const last = route.at(-1);
+      if (last && distanceBetween(last, position) < MIN_ROUTE_POINT_METERS) return;
+      if (last) traceMeters += distanceBetween(last, position);
+      route.push(position);
+      $('traceDistance').textContent = formatDistance(traceMeters);
+      if (route.length === 1 && startMarker) startMarker.setPosition(position);
+      updateMap(position);
+      updateRoadDistance(position);
+    }
     function updateMap(position) {
-      pendingPosition = position;
       if (!map || !marker) return;
       marker.setPosition(position);
       map.panTo(position);
+      routeLine.setPath(route);
+    }
+    function updateRoadDistance(position) {
+      if (!distanceService || route.length < 2 || Date.now() - lastRoadDistanceAt < ROAD_DISTANCE_INTERVAL_MS) return;
+      lastRoadDistanceAt = Date.now();
+      $('roadDistance').textContent = 'Road distance from start: calculating…';
+      distanceService.getDistanceMatrix({
+        origins: [route[0]], destinations: [position], travelMode: google.maps.TravelMode.DRIVING,
+        unitSystem: google.maps.UnitSystem.METRIC,
+      }, (response, status) => {
+        const element = response?.rows?.[0]?.elements?.[0];
+        if (status === 'OK' && element?.status === 'OK') $('roadDistance').textContent = `Road distance from start: ${element.distance.text}`;
+        else $('roadDistance').textContent = 'Road distance from start: unavailable';
+      });
     }
     window.initIoTMap = function () {
       const fallback = { lat: 10.8796735, lng: 76.9287075 };
@@ -78,8 +115,12 @@
         mapTypeControl: true,
         mapTypeControlOptions: { mapTypeIds: ['roadmap', 'satellite'] },
       });
-      marker = new google.maps.Marker({ map, position: pendingPosition || fallback, title: 'Live IoT device' });
-      if (pendingPosition) updateMap(pendingPosition);
+      const firstPoint = route[0] || fallback;
+      marker = new google.maps.Marker({ map, position: route.at(-1) || fallback, title: 'Live IoT device' });
+      startMarker = new google.maps.Marker({ map, position: firstPoint, title: 'Route start', label: 'S' });
+      routeLine = new google.maps.Polyline({ map, path: route, geodesic: true, strokeColor: '#2775ff', strokeOpacity: 0.9, strokeWeight: 5 });
+      distanceService = new google.maps.DistanceMatrixService();
+      if (route.length) { updateMap(route.at(-1)); updateRoadDistance(route.at(-1)); }
     };
     async function refresh() {
       try {
@@ -93,6 +134,6 @@
     }
     refresh(); setInterval(refresh, 1000);
   </script>
-  <script src="https://maps.googleapis.com/maps/api/js?libraries=maps&key=AIzaSyDEyPrTtrMkAYeqRVROW7n1a7J3XwfFFH0&v=weekly&map_ids=&language=en&region=US&auth_referrer_policy=origin&callback=initIoTMap" async defer></script>
+  <script src="https://maps.googleapis.com/maps/api/js?libraries=maps,geometry&key=AIzaSyDEyPrTtrMkAYeqRVROW7n1a7J3XwfFFH0&v=weekly&map_ids=&language=en&region=US&auth_referrer_policy=origin&callback=initIoTMap" async defer></script>
 </body>
 </html>
