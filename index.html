@@ -15,7 +15,7 @@
     .card { padding: 17px; min-height: 125px; position: relative; overflow: hidden; } .card::after { content: ''; position: absolute; width: 80px; height: 2px; top: 0; left: 18px; background: linear-gradient(90deg, #66dfff, transparent); }.label { color: #8799bb; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; }.value { margin-top: 12px; font-size: 1.3rem; font-weight: 750; word-break: break-word; font-variant-numeric: tabular-nums; }.small { margin-top: 8px; color: #b5c4dc; font-size: .79rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
     .layout { display: grid; grid-template-columns: 1.4fr .9fr; gap: 14px; margin-top: 14px; } .panel { padding: 19px; } .panel-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }.panel-title h2 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }.panel-title span { color: #7185aa; font-size: .76rem; }
     #telemetryChart { display: block; width: 100%; height: 300px; } .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }.gauge-card { padding: 12px 5px; text-align: center; }.gauge { width: 112px; max-width: 100%; }.gauge-track { fill: none; stroke: #273651; stroke-width: 10; }.gauge-progress { fill: none; stroke: url(#gaugeGradient); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 251.2; stroke-dashoffset: 251.2; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .5s ease; }.gauge-value { fill: #f1f6ff; font-size: 16px; font-weight: 800; text-anchor: middle; }.gauge-label { fill: #8fa2c4; font-size: 8px; letter-spacing: .8px; text-anchor: middle; text-transform: uppercase; }.gauge-caption { color: #94a7c9; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
-    .map-panel { margin-top: 14px; padding: 0; overflow: hidden; }.map-head { padding: 19px 19px 0; } #map { height: 470px; margin-top: 14px; background: #111a2f; } details { margin-top: 14px; } summary { cursor: pointer; color: #9db3da; font-weight: 700; }.raw-panel { padding: 18px; } pre { margin: 14px 0 0; max-height: 360px; overflow: auto; background: #080d1a; border: 1px solid #263858; border-radius: 12px; padding: 16px; color: #b9d6e9; line-height: 1.45; font-size: .78rem; }
+    .map-panel { margin-top: 14px; padding: 0; overflow: hidden; }.map-head { padding: 19px 19px 0; } #map { height: 470px; margin-top: 14px; background: #111a2f; }.timeline-panel { margin-top: 14px; }.timeline-scroll { overflow-x: auto; border: 1px solid #263858; border-radius: 12px; background: #080d1a; }.timeline-table { width: 100%; min-width: 740px; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }.timeline-table th { padding: 11px 14px; color: #7f93b9; font-size: .66rem; letter-spacing: .11em; text-align: left; text-transform: uppercase; background: #101a2e; }.timeline-table td { padding: 12px 14px; border-top: 1px solid #1d2b46; color: #c6d5ed; }.timeline-table tr:hover td { background: #15233c; }.timeline-table .gap-good { color: #7ff5cf; font-weight: 750; }.timeline-table .gap-warn { color: #ffd37b; font-weight: 750; }.timeline-table .gap-bad { color: #ff9baa; font-weight: 750; }.timeline-note { margin: 11px 0 0; color: #8194b8; font-size: .76rem; } details { margin-top: 14px; } summary { cursor: pointer; color: #9db3da; font-weight: 700; }.raw-panel { padding: 18px; } pre { margin: 14px 0 0; max-height: 360px; overflow: auto; background: #080d1a; border: 1px solid #263858; border-radius: 12px; padding: 16px; color: #b9d6e9; line-height: 1.45; font-size: .78rem; }
     @media (max-width: 820px) { body { padding: 18px; }.hero, .layout { grid-template-columns: 1fr; display: grid; }.hero { gap: 12px; } #map { height: 380px; } }
   </style>
 </head>
@@ -43,6 +43,7 @@
     </div></section>
   </section>
   <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Blue trace = recorded GPS route</span></div><div id="map" aria-label="Live GPS location map"></div></section>
+  <section class="panel timeline-panel"><div class="panel-title"><h2>Transmission timeline</h2><span id="timelineStatus">Loading latest packet records…</span></div><div class="timeline-scroll"><table class="timeline-table"><thead><tr><th>Server received</th><th>Device GPS UTC</th><th>Boot / sequence</th><th>Receive interval</th><th>Device uptime</th></tr></thead><tbody id="packetRows"><tr><td colspan="5">Loading packet timeline…</td></tr></tbody></table></div><p class="timeline-note">Receive interval is the elapsed time between consecutive packets arriving at the server. It highlights delayed packets and connection gaps.</p></section>
   <details class="panel raw-panel"><summary>Inspect latest raw telemetry payload</summary><pre id="raw">Waiting for telemetry…</pre></details>
   </div>
 
@@ -61,6 +62,7 @@
     let chartProgress = 1;
     let chartFrame = null;
     const rollingValues = new Map();
+    let lastTimelineLoadAt = 0;
     $('endpoint').textContent = API_BASE + '/status';
     const value = (v, suffix = '') => v === undefined || v === null || v === '' ? '—' : `${v}${suffix}`;
     function setLiveText(id, text) {
@@ -94,6 +96,47 @@
       const seconds = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
       return seconds < 60 ? `${seconds}s ago` : `${Math.floor(seconds / 60)}m ${seconds % 60}s ago`;
     };
+    function formatInterval(milliseconds) {
+      if (!Number.isFinite(milliseconds)) return { text: 'First in view', className: '' };
+      if (milliseconds < 1000) return { text: `${milliseconds} ms`, className: 'gap-good' };
+      const seconds = milliseconds / 1000;
+      if (seconds < 60) return { text: `${seconds.toFixed(seconds < 10 ? 2 : 1)} s`, className: seconds <= 3 ? 'gap-good' : seconds <= 10 ? 'gap-warn' : 'gap-bad' };
+      return { text: `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`, className: 'gap-bad' };
+    }
+    function formatUptime(milliseconds) {
+      if (!Number.isFinite(milliseconds)) return '—';
+      const seconds = Math.floor(milliseconds / 1000);
+      return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+    }
+    function renderPacketTimeline(packets) {
+      const body = $('packetRows');
+      body.replaceChildren();
+      for (const packet of [...packets].reverse()) {
+        const row = document.createElement('tr');
+        const interval = formatInterval(packet.interval_ms);
+        const received = packet.received ? new Date(packet.received).toLocaleString() : '—';
+        const gpsUtc = packet.gps_utc ? packet.gps_utc.replace('T', ' ').replace('Z', ' UTC') : '—';
+        const fields = [received, gpsUtc, `Boot ${value(packet.boot)} · #${value(packet.seq)}`, interval.text, formatUptime(packet.uptime_ms)];
+        fields.forEach((field, index) => {
+          const cell = document.createElement('td'); cell.textContent = field;
+          if (index === 3) cell.className = interval.className;
+          row.append(cell);
+        });
+        body.append(row);
+      }
+      if (!packets.length) body.innerHTML = '<tr><td colspan="5">No packet records available yet.</td></tr>';
+    }
+    async function loadPacketTimeline() {
+      try {
+        const response = await fetch(API_BASE + '/packets?limit=30', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        renderPacketTimeline(data.packets || []);
+        $('timelineStatus').textContent = `${data.count || 0} most recent server packets`;
+      } catch (error) {
+        $('timelineStatus').textContent = 'Packet timeline unavailable';
+      }
+    }
     function setGauge(gaugeID, valueID, percent, label) {
       const safePercent = Math.max(0, Math.min(100, percent || 0));
       $(gaugeID).style.strokeDashoffset = 251.2 - (251.2 * safePercent / 100);
@@ -292,8 +335,9 @@
     }
     async function initializeDashboard() {
       await loadRouteHistory();
-      await refresh();
+      await Promise.all([refresh(), loadPacketTimeline()]);
       setInterval(refresh, 1000);
+      setInterval(loadPacketTimeline, 5000);
     }
     initializeDashboard();
   </script>
