@@ -17,6 +17,7 @@
     #telemetryChart { display: block; width: 100%; height: 300px; } .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }.gauge-card { padding: 12px 5px; text-align: center; }.gauge { width: 112px; max-width: 100%; }.gauge-track { fill: none; stroke: #273651; stroke-width: 10; }.gauge-progress { fill: none; stroke: url(#gaugeGradient); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 251.2; stroke-dashoffset: 251.2; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .5s ease; }.gauge-value { fill: #f1f6ff; font-size: 16px; font-weight: 800; text-anchor: middle; }.gauge-label { fill: #8fa2c4; font-size: 8px; letter-spacing: .8px; text-anchor: middle; text-transform: uppercase; }.gauge-caption { color: #94a7c9; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
     .map-panel { margin-top: 14px; padding: 0; overflow: hidden; }.map-head { padding: 19px 19px 0; } #map { height: 470px; margin-top: 14px; background: #111a2f; }.timeline-panel { margin-top: 14px; }.timeline-scroll { overflow-x: auto; border: 1px solid #263858; border-radius: 12px; background: #080d1a; }.timeline-table { width: 100%; min-width: 740px; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }.timeline-table th { padding: 11px 14px; color: #7f93b9; font-size: .66rem; letter-spacing: .11em; text-align: left; text-transform: uppercase; background: #101a2e; }.timeline-table td { padding: 12px 14px; border-top: 1px solid #1d2b46; color: #c6d5ed; }.timeline-table tr:hover td { background: #15233c; }.timeline-table .gap-good { color: #7ff5cf; font-weight: 750; }.timeline-table .gap-warn { color: #ffd37b; font-weight: 750; }.timeline-table .gap-bad { color: #ff9baa; font-weight: 750; }.timeline-note { margin: 11px 0 0; color: #8194b8; font-size: .76rem; } details { margin-top: 14px; } summary { cursor: pointer; color: #9db3da; font-weight: 700; }.raw-panel { padding: 18px; } pre { margin: 14px 0 0; max-height: 360px; overflow: auto; background: #080d1a; border: 1px solid #263858; border-radius: 12px; padding: 16px; color: #b9d6e9; line-height: 1.45; font-size: .78rem; }
     .day-controls { padding: 0 19px; }.day-list { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }.day-choice { display:flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid #304264; border-radius:9px; background:#101a2e; color:#d7e6fa; font-size:.8rem; cursor:pointer; }.day-choice input { accent-color:#54e6ff; }.day-dot { width:10px; height:10px; border-radius:50%; flex:none; }.day-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }.day-actions button { color:#cde7ff; border:1px solid #304264; background:#182841; border-radius:8px; padding:6px 10px; cursor:pointer; }.day-note { color:#9aacc9; font-size:.76rem; line-height:1.4; }
+    .gm-style .gm-style-iw-c { padding:0 !important; border-radius:14px; }.gm-style .gm-style-iw-d { overflow:auto !important; }.point-tooltip { color:#172033; background:#fff; font:13px/1.45 system-ui,sans-serif; width: min(260px, 70vw); padding:14px 16px; }.point-tooltip-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }.point-tooltip-title { font-size:14px; font-weight:750; }.point-tooltip-close { display:grid; place-items:center; width:28px; height:28px; border:0; border-radius:7px; background:#edf2f8; color:#334155; font-size:20px; line-height:1; cursor:pointer; flex:none; }.point-tooltip-close:focus-visible { outline:2px solid #2775ff; outline-offset:2px; }.point-tooltip-row { margin-top:4px; overflow-wrap:anywhere; }
     @media (max-width: 820px) { body { padding: 18px; }.hero, .layout { grid-template-columns: 1fr; display: grid; }.hero { gap: 12px; } #map { height: 380px; } }
   </style>
 </head>
@@ -324,10 +325,14 @@
       const valid = feature.getProperty('fuel_valid') === true;
       const litres = feature.getProperty('fuel_litres'), percent = feature.getProperty('fuel_percent');
       const container = document.createElement('div');
-      container.style.cssText = 'color:#172033;font:14px/1.6 system-ui,sans-serif;min-width:190px';
-      const title = document.createElement('strong'); title.textContent = 'Filtered route sample'; container.append(title);
+      container.className = 'point-tooltip';
+      const header = document.createElement('div'); header.className = 'point-tooltip-head';
+      const title = document.createElement('strong'); title.className = 'point-tooltip-title'; title.textContent = 'Filtered route sample';
+      const close = document.createElement('button'); close.type = 'button'; close.className = 'point-tooltip-close'; close.setAttribute('aria-label', 'Close point details'); close.textContent = '×';
+      close.addEventListener('click', (e) => { e.stopPropagation(); pointInfoPinned = false; pointInfoWindow.close(); });
+      header.append(title, close); container.append(header);
       for (const text of [`Server received: ${time}`, `Fuel: ${valid && typeof litres === 'number' && Number.isFinite(litres) && litres >= 0 ? litres.toFixed(2) + ' L' : 'Unavailable'}`, `Fuel level: ${valid && typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 && percent <= 100 ? percent.toFixed(1) + '%' : 'Unavailable'}`, ...(valid && feature.getProperty('fuel_extrapolated') ? ['Fuel value is extrapolated'] : [])]) {
-        const row = document.createElement('div'); row.textContent = text; container.append(row);
+        const row = document.createElement('div'); row.className = 'point-tooltip-row'; row.textContent = text; container.append(row);
       }
       pointInfoWindow.setContent(container); pointInfoWindow.setPosition(event.latLng); pointInfoWindow.open({ map, shouldFocus:false });
     }
@@ -476,7 +481,7 @@
         if (type === 'VECTOR') $('rotationStatus').textContent = 'Use the buttons or rotate with two fingers.';
         else if (type !== 'UNINITIALIZED') $('rotationStatus').textContent = 'Map rotation is unavailable on this device or browser.';
       });
-      pointInfoWindow = new google.maps.InfoWindow();
+      pointInfoWindow = new google.maps.InfoWindow({ headerDisabled:true, ariaLabel:'GPS point details' });
       pointInfoWindow.addListener('closeclick', () => { pointInfoPinned = false; });
       map.addListener('click', () => { pointInfoPinned = false; pointInfoWindow.close(); });
       const firstPoint = route[0] || fallback;
