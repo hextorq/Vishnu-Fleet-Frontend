@@ -16,6 +16,7 @@
     .layout { display: grid; grid-template-columns: 1.4fr .9fr; gap: 14px; margin-top: 14px; } .panel { padding: 19px; } .panel-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }.panel-title h2 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }.panel-title span { color: #7185aa; font-size: .76rem; }
     #telemetryChart { display: block; width: 100%; height: 300px; } .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }.gauge-card { padding: 12px 5px; text-align: center; }.gauge { width: 112px; max-width: 100%; }.gauge-track { fill: none; stroke: #273651; stroke-width: 10; }.gauge-progress { fill: none; stroke: url(#gaugeGradient); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 251.2; stroke-dashoffset: 251.2; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .5s ease; }.gauge-value { fill: #f1f6ff; font-size: 16px; font-weight: 800; text-anchor: middle; }.gauge-label { fill: #8fa2c4; font-size: 8px; letter-spacing: .8px; text-anchor: middle; text-transform: uppercase; }.gauge-caption { color: #94a7c9; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
     .map-panel { margin-top: 14px; padding: 0; overflow: hidden; }.map-head { padding: 19px 19px 0; } #map { height: 470px; margin-top: 14px; background: #111a2f; }.timeline-panel { margin-top: 14px; }.timeline-scroll { overflow-x: auto; border: 1px solid #263858; border-radius: 12px; background: #080d1a; }.timeline-table { width: 100%; min-width: 740px; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }.timeline-table th { padding: 11px 14px; color: #7f93b9; font-size: .66rem; letter-spacing: .11em; text-align: left; text-transform: uppercase; background: #101a2e; }.timeline-table td { padding: 12px 14px; border-top: 1px solid #1d2b46; color: #c6d5ed; }.timeline-table tr:hover td { background: #15233c; }.timeline-table .gap-good { color: #7ff5cf; font-weight: 750; }.timeline-table .gap-warn { color: #ffd37b; font-weight: 750; }.timeline-table .gap-bad { color: #ff9baa; font-weight: 750; }.timeline-note { margin: 11px 0 0; color: #8194b8; font-size: .76rem; } details { margin-top: 14px; } summary { cursor: pointer; color: #9db3da; font-weight: 700; }.raw-panel { padding: 18px; } pre { margin: 14px 0 0; max-height: 360px; overflow: auto; background: #080d1a; border: 1px solid #263858; border-radius: 12px; padding: 16px; color: #b9d6e9; line-height: 1.45; font-size: .78rem; }
+    .day-controls { padding: 0 19px; }.day-list { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }.day-choice { display:flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid #304264; border-radius:9px; background:#101a2e; color:#d7e6fa; font-size:.8rem; cursor:pointer; }.day-choice input { accent-color:#54e6ff; }.day-dot { width:10px; height:10px; border-radius:50%; flex:none; }.day-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }.day-actions button { color:#cde7ff; border:1px solid #304264; background:#182841; border-radius:8px; padding:6px 10px; cursor:pointer; }.day-note { color:#9aacc9; font-size:.76rem; line-height:1.4; }
     @media (max-width: 820px) { body { padding: 18px; }.hero, .layout { grid-template-columns: 1fr; display: grid; }.hero { gap: 12px; } #map { height: 380px; } }
   </style>
 </head>
@@ -43,7 +44,7 @@
       <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="speedGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="speedGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">KM/H</text></svg><div class="gauge-caption">Speed scale</div></div>
     </div></section>
   </section>
-  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Blue trace = recorded GPS route</span></div><div id="map" aria-label="Live GPS location map"></div></section>
+  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use India time (IST). Colours identify each day.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
   <section class="panel timeline-panel"><div class="panel-title"><h2>Transmission timeline</h2><span id="timelineStatus">Loading latest packet records…</span></div><div class="timeline-scroll"><table class="timeline-table"><thead><tr><th>Server received</th><th>Device GPS UTC</th><th>Boot / sequence</th><th>Receive interval</th><th>Device uptime</th></tr></thead><tbody id="packetRows"><tr><td colspan="5">Loading packet timeline…</td></tr></tbody></table></div><p class="timeline-note">Receive interval is the elapsed time between consecutive packets arriving at the server. It highlights delayed packets and connection gaps.</p></section>
   <details class="panel raw-panel"><summary>Inspect latest raw telemetry payload</summary><pre id="raw">Waiting for telemetry…</pre></details>
   </div>
@@ -51,8 +52,14 @@
   <script>
     const API_BASE = 'https://api.hextorq.tech/vishnu-fleet';
     const $ = (id) => document.getElementById(id);
-    let map, marker, startMarker, routeLine, distanceService;
+    let map, marker, startMarker, distanceService;
     const route = [];
+    const selectedDays = new Set();
+    const dayOverlays = [];
+    const dayColors = ['#45d9fa','#ffb454','#a68cff','#55e6a5','#ff7399','#f8df6d','#66a5ff','#ed96f3','#f59066','#a6e36c'];
+    const assignedDayColors = new Map();
+    const routeDayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit' });
+    let historyTruncated = false;
     const MIN_ROUTE_POINT_METERS = 3;
     const ROAD_DISTANCE_INTERVAL_MS = 30000;
     let traceMeters = 0;
@@ -254,7 +261,7 @@
       setGauge('freshGauge', 'freshGaugeValue', 100 - packetAgeSeconds * 20, packetAgeSeconds < 1 ? 'NOW' : `${Math.round(packetAgeSeconds)}s`);
       setGauge('speedGauge', 'speedGaugeValue', Number(gps.speed_kmph) / 0.6, `${Number(gps.speed_kmph || 0).toFixed(1)}`);
       addSample(d, distance, gps);
-      if (gps.fix && Number.isFinite(gps.lat) && Number.isFinite(gps.lng)) recordPosition({ lat: gps.lat, lng: gps.lng });
+      if (gps.fix && Number.isFinite(gps.lat) && Number.isFinite(gps.lng) && d.received) recordPosition({ lat: gps.lat, lng: gps.lng, received: d.received });
       $('raw').textContent = JSON.stringify(data, null, 2);
     }
     function distanceBetween(a, b) {
@@ -265,30 +272,77 @@
       return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
     }
     function formatDistance(meters) { return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`; }
+    function routeDay(received) {
+      const date = new Date(received);
+      if (!Number.isFinite(date.getTime())) return null;
+      return routeDayFormatter.format(date);
+    }
+    function dayColor(day) {
+      if (!assignedDayColors.has(day)) {
+        const index = assignedDayColors.size;
+        assignedDayColors.set(day, dayColors[index] || `hsl(${Math.round(index * 137.508) % 360}, 80%, 65%)`);
+      }
+      return assignedDayColors.get(day);
+    }
+    function updateDayControls() {
+      const days = [...new Set(route.map((point) => routeDay(point.received)).filter(Boolean))].sort().reverse();
+      const list = $('dayList'); list.replaceChildren();
+      if (!days.length) { list.textContent = 'No dated GPS points available.'; return; }
+      for (const day of days) {
+        const label = document.createElement('label'); label.className = 'day-choice';
+        const input = document.createElement('input'); input.type = 'checkbox'; input.checked = selectedDays.has(day);
+        input.addEventListener('change', () => { if (input.checked) selectedDays.add(day); else selectedDays.delete(day); drawDayRoutes(true); });
+        const dot = document.createElement('span'); dot.className = 'day-dot'; dot.style.background = dayColor(day);
+        const text = document.createElement('span'); text.textContent = day;
+        label.append(input, dot, text); list.append(label);
+      }
+      $('dayStatus').textContent = historyTruncated ? 'Showing the latest 20,000 GPS records only; older history may be missing.' : 'Showing saved GPS history returned by the server.';
+    }
+    function drawDayRoutes(fit = false) {
+      if (!map) return;
+      for (const overlay of dayOverlays) overlay.setMap(null);
+      dayOverlays.length = 0;
+      const groups = new Map();
+      for (const point of route) {
+        const day = routeDay(point.received);
+        if (!selectedDays.has(day)) continue;
+        if (!groups.has(day)) groups.set(day, []);
+        groups.get(day).push({ lat:point.lat, lng:point.lng });
+      }
+      const bounds = new google.maps.LatLngBounds(); let count = 0, onlyPoint;
+      for (const [day, points] of groups) {
+        const color = dayColor(day);
+        dayOverlays.push(new google.maps.Polyline({ map, path:points, geodesic:true, strokeColor:color, strokeOpacity:.9, strokeWeight:5,
+          icons:[{ icon:{ path:google.maps.SymbolPath.CIRCLE, scale:2.8, fillColor:color, fillOpacity:1, strokeColor:color, strokeWeight:1 }, offset:'0', repeat:'30px' }] }));
+        if (points.length === 1) dayOverlays.push(new google.maps.Marker({ map, position:points[0], title:day, icon:{path:google.maps.SymbolPath.CIRCLE, scale:5, fillColor:color, fillOpacity:1, strokeColor:'#ffffff', strokeWeight:1} }));
+        for (const point of points) { bounds.extend(point); onlyPoint = point; count++; }
+      }
+      if (fit && count > 1) map.fitBounds(bounds, 48);
+      else if (fit && count === 1) map.panTo(onlyPoint);
+    }
+    $('selectAllDays').addEventListener('click', () => { route.forEach((p) => { const day = routeDay(p.received); if (day) selectedDays.add(day); }); updateDayControls(); drawDayRoutes(true); });
+    $('clearDays').addEventListener('click', () => { selectedDays.clear(); updateDayControls(); drawDayRoutes(); });
     function recordPosition(position, deferRender = false) {
       const last = route.at(-1);
-      if (last && distanceBetween(last, position) < MIN_ROUTE_POINT_METERS) return;
-      if (last) traceMeters += distanceBetween(last, position);
+      if (!routeDay(position.received)) return;
+      if (last && routeDay(last.received) === routeDay(position.received) && distanceBetween(last, position) < MIN_ROUTE_POINT_METERS) return;
+      if (last && routeDay(last.received) === routeDay(position.received)) traceMeters += distanceBetween(last, position);
       route.push(position);
-      rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
       if (deferRender) return;
+      rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
       if (route.length === 1 && startMarker) startMarker.setPosition(position);
+      if (!last || routeDay(last.received) !== routeDay(position.received)) { selectedDays.add(routeDay(position.received)); updateDayControls(); }
       updateMap(position);
       updateRoadDistance(position);
     }
     function updateMap(position) {
       if (!map || !marker) return;
       marker.setPosition(position);
-      map.panTo(position);
-      routeLine.setPath(route);
+      drawDayRoutes();
     }
     function fitRouteOnMap() {
       if (!map || !marker || !route.length) return;
-      marker.setPosition(route.at(-1)); startMarker.setPosition(route[0]); routeLine.setPath(route);
-      if (route.length === 1) return map.panTo(route[0]);
-      const bounds = new google.maps.LatLngBounds();
-      route.forEach((point) => bounds.extend(point));
-      map.fitBounds(bounds, 48);
+      marker.setPosition(route.at(-1)); startMarker.setPosition(route[0]); drawDayRoutes(true);
     }
     function updateRoadDistance(position) {
       if (!distanceService || route.length < 2 || Date.now() - lastRoadDistanceAt < ROAD_DISTANCE_INTERVAL_MS) return;
@@ -316,17 +370,20 @@
       });
       const firstPoint = route[0] || fallback;
       marker = new google.maps.Marker({ map, position: route.at(-1) || fallback, title: 'Live IoT device' });
-      startMarker = new google.maps.Marker({ map, position: firstPoint, title: 'Route start', label: 'S' });
-      routeLine = new google.maps.Polyline({ map, path: route, geodesic: true, strokeColor: '#2775ff', strokeOpacity: 0.9, strokeWeight: 5 });
+      startMarker = new google.maps.Marker({ map, position: firstPoint, title: 'Start of loaded history', label: 'S' });
       distanceService = new google.maps.DistanceMatrixService();
       if (route.length) { updateMap(route.at(-1)); if (historyLoaded) fitRouteOnMap(); updateRoadDistance(route.at(-1)); }
     };
     async function loadRouteHistory() {
       try {
-        const response = await fetch(API_BASE + '/history?limit=10000', { cache: 'no-store' });
+        const response = await fetch(API_BASE + '/history?limit=20000', { cache: 'no-store' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const history = await response.json();
-        for (const point of history.points || []) recordPosition({ lat: point.lat, lng: point.lng }, true);
+        historyTruncated = (history.points || []).length >= 20000;
+        for (const point of history.points || []) recordPosition({ lat: point.lat, lng: point.lng, received: point.received }, true);
+        rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
+        if (route.length) selectedDays.add(routeDay(route.at(-1).received));
+        updateDayControls();
         historyLoaded = true;
         if (!route.length) { $('roadDistance').textContent = 'Road distance from start: no saved GPS route'; return; }
         $('roadDistance').textContent = `${route.length.toLocaleString()} saved GPS points · road distance calculating…`;
@@ -334,6 +391,7 @@
         updateRoadDistance(route.at(-1));
       } catch (error) {
         $('roadDistance').textContent = 'Saved route history unavailable';
+        $('dayList').textContent = 'Could not load route history.';
         console.warn('Could not load route history:', error);
       }
     }
