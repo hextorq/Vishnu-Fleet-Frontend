@@ -44,7 +44,7 @@
       <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="speedGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="speedGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">KM/H</text></svg><div class="gauge-caption">Speed scale</div></div>
     </div></section>
   </section>
-  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use India time (IST). Colours identify each day.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
+  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use India time (IST). Colours identify each day. S marks the first selected point; lines break at unreliable GPS or connection gaps.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
   <section class="panel timeline-panel"><div class="panel-title"><h2>Transmission timeline</h2><span id="timelineStatus">Loading latest packet records…</span></div><div class="timeline-scroll"><table class="timeline-table"><thead><tr><th>Server received</th><th>Device GPS UTC</th><th>Boot / sequence</th><th>Receive interval</th><th>Device uptime</th></tr></thead><tbody id="packetRows"><tr><td colspan="5">Loading packet timeline…</td></tr></tbody></table></div><p class="timeline-note">Receive interval is the elapsed time between consecutive packets arriving at the server. It highlights delayed packets and connection gaps.</p></section>
   <details class="panel raw-panel"><summary>Inspect latest raw telemetry payload</summary><pre id="raw">Waiting for telemetry…</pre></details>
   </div>
@@ -266,6 +266,7 @@
       setGauge('speedGauge', 'speedGaugeValue', filteredSpeed === null ? 0 : filteredSpeed / 0.6, filteredSpeed === null ? '—' : filteredSpeed.toFixed(1));
       addSample(d, distance, gps);
       const filtered = d.server_gps;
+      if (marker) marker.setTitle(filtered?.valid ? 'Latest filtered GPS position' : 'Last known GPS position (GPS unavailable)');
       const packetKey = `${d.device_id || 'legacy'}:${d.boot}:${d.seq}:${d.received}`;
       if (packetKey !== lastLiveGpsPacket && filtered?.valid && Number.isFinite(filtered.lat) && Number.isFinite(filtered.lng) && d.received) {
         lastLiveGpsPacket = packetKey;
@@ -322,14 +323,18 @@
         const group = [...groups.values()].at(-1);
         group.push({ lat:point.lat, lng:point.lng }); previous = point;
       }
-      const bounds = new google.maps.LatLngBounds(); let count = 0, onlyPoint;
+      const bounds = new google.maps.LatLngBounds(); let count = 0, onlyPoint, selectedStart;
       for (const [key, points] of groups) {
         const day = key.split('|')[0];
         const color = dayColor(day);
         dayOverlays.push(new google.maps.Polyline({ map, path:points, geodesic:true, strokeColor:color, strokeOpacity:.9, strokeWeight:5,
           icons:[{ icon:{ path:google.maps.SymbolPath.CIRCLE, scale:2.8, fillColor:color, fillOpacity:1, strokeColor:color, strokeWeight:1 }, offset:'0', repeat:'30px' }] }));
         if (points.length === 1) dayOverlays.push(new google.maps.Marker({ map, position:points[0], title:day, icon:{path:google.maps.SymbolPath.CIRCLE, scale:5, fillColor:color, fillOpacity:1, strokeColor:'#ffffff', strokeWeight:1} }));
-        for (const point of points) { bounds.extend(point); onlyPoint = point; count++; }
+        for (const point of points) { if (!selectedStart) selectedStart = point; bounds.extend(point); onlyPoint = point; count++; }
+      }
+      if (startMarker) {
+        startMarker.setMap(selectedStart ? map : null);
+        if (selectedStart) { startMarker.setPosition(selectedStart); startMarker.setTitle('First recorded point of selected days'); }
       }
       if (fit && count > 1) map.fitBounds(bounds, 48);
       else if (fit && count === 1) map.panTo(onlyPoint);
@@ -345,19 +350,19 @@
       route.push(position);
       if (deferRender) return;
       rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
-      if (route.length === 1 && startMarker) startMarker.setPosition(position);
       if (!last || routeDay(last.received) !== routeDay(position.received)) { selectedDays.add(routeDay(position.received)); updateDayControls(); }
       updateMap(position);
       updateRoadDistance(position);
     }
     function updateMap(position) {
       if (!map || !marker) return;
+      marker.setMap(map);
       marker.setPosition(position);
       drawDayRoutes();
     }
     function fitRouteOnMap() {
       if (!map || !marker || !route.length) return;
-      marker.setPosition(route.at(-1)); startMarker.setPosition(route[0]); drawDayRoutes(true);
+      marker.setPosition(route.at(-1)); drawDayRoutes(true);
     }
     function updateRoadDistance(position) {
       if (!distanceService || route.length < 2 || Date.now() - lastRoadDistanceAt < ROAD_DISTANCE_INTERVAL_MS) return;
@@ -384,8 +389,8 @@
         mapTypeControlOptions: { mapTypeIds: ['roadmap', 'satellite'] },
       });
       const firstPoint = route[0] || fallback;
-      marker = new google.maps.Marker({ map, position: route.at(-1) || fallback, title: 'Live IoT device' });
-      startMarker = new google.maps.Marker({ map, position: firstPoint, title: 'Start of loaded history', label: 'S' });
+      marker = new google.maps.Marker({ map: route.length ? map : null, position: route.at(-1) || fallback, title: 'Last known GPS position' });
+      startMarker = new google.maps.Marker({ position: firstPoint, title: 'First recorded point of selected days', label: 'S' });
       distanceService = new google.maps.DistanceMatrixService();
       if (route.length) { updateMap(route.at(-1)); if (historyLoaded) fitRouteOnMap(); updateRoadDistance(route.at(-1)); }
     };
