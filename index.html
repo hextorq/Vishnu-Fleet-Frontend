@@ -56,6 +56,7 @@
     let map, marker, startMarker, distanceService, pointInfoWindow;
     let markerVisible = false, startMarkerVisible = false, lastStartKey = '';
     let pointInfoPinned = false;
+    let routeDrawTimer = null;
     const route = [];
     const selectedDays = new Set();
     const dayOverlays = new Map();
@@ -91,10 +92,12 @@
       if (!Number.isFinite(number)) return setLiveText(id, '—');
       const previous = rollingValues.get(id);
       if (!previous) {
-        rollingValues.set(id, { value: number, frame: null });
+        rollingValues.set(id, { value: number, target: number, frame: null });
         element.textContent = `${number.toFixed(decimals)}${suffix}`;
         return;
       }
+      if (previous.target === number) return;
+      previous.target = number;
       cancelAnimationFrame(previous.frame);
       const start = previous.value, startedAt = performance.now(), duration = 1350;
       const tick = (now) => {
@@ -302,7 +305,7 @@
       return assignedDayColors.get(day);
     }
     function addReliablePoint(point) {
-      const day = routeDay(point.received);
+      const day = point.day || routeDay(point.received);
       if (!day || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return;
       const key = `${point.device_id}:${point.received}`;
       if (reliablePointKeys.has(key)) return;
@@ -375,9 +378,9 @@
       const groups = new Map();
       let previous = null, group = null;
       for (const point of route) {
-        const day = routeDay(point.received);
+        const day = point.day;
         if (!selectedDays.has(day)) { previous = null; continue; }
-        if (!previous || point.break_before || point.segment !== previous.segment || point.device_id !== previous.device_id || day !== routeDay(previous.received)) {
+        if (!previous || point.break_before || point.segment !== previous.segment || point.device_id !== previous.device_id || day !== previous.day) {
           const key = `${day}|${point.device_id}|${point.segment}|${point.received}`;
           group = []; groups.set(key, group);
         }
@@ -428,10 +431,11 @@
     $('rotateNorth').addEventListener('click', () => { if (map && map.getRenderingType() === 'VECTOR') map.setHeading(0); });
     function recordPosition(position, deferRender = false) {
       const last = route.at(-1);
-      if (!routeDay(position.received)) return;
+      position.day = routeDay(position.received);
+      if (!position.day) return;
       const deviceKey = position.device_id;
-      const newSegment = !last || pendingRouteBreaks.has(deviceKey) || position.break_before || position.segment !== last.segment || position.device_id !== last.device_id || routeDay(last.received) !== routeDay(position.received);
-      if (last && position.device_id === last.device_id && routeDay(last.received) === routeDay(position.received) && distanceBetween(last, position) < 0.1) {
+      const newSegment = !last || pendingRouteBreaks.has(deviceKey) || position.break_before || position.segment !== last.segment || position.device_id !== last.device_id || last.day !== position.day;
+      if (last && position.device_id === last.device_id && last.day === position.day && distanceBetween(last, position) < 0.1) {
         if (newSegment) pendingRouteBreaks.add(deviceKey);
         return;
       }
@@ -443,7 +447,7 @@
       addReliablePoint(position);
       if (deferRender) return;
       rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
-      if (!last || routeDay(last.received) !== routeDay(position.received)) { selectedDays.add(routeDay(position.received)); updateDayControls(); }
+      if (!last || last.day !== position.day) { selectedDays.add(position.day); updateDayControls(); }
       updateMap(position);
       updateRoadDistance(position);
     }
@@ -451,7 +455,7 @@
       if (!map || !marker) return;
       if (!markerVisible) { marker.setMap(map); markerVisible = true; }
       marker.setPosition(position);
-      drawDayRoutes();
+      if (!routeDrawTimer) routeDrawTimer = setTimeout(() => { routeDrawTimer = null; drawDayRoutes(); }, 1500);
     }
     function fitRouteOnMap() {
       if (!map || !marker || !route.length) return;
@@ -490,7 +494,7 @@
         if (type === 'VECTOR') $('rotationStatus').textContent = 'Use the buttons or rotate with two fingers.';
         else if (type !== 'UNINITIALIZED') $('rotationStatus').textContent = 'Map rotation is unavailable on this device or browser.';
       });
-      pointInfoWindow = new google.maps.InfoWindow({ headerDisabled:true, ariaLabel:'GPS point details' });
+      pointInfoWindow = new google.maps.InfoWindow({ headerDisabled:true, disableAutoPan:true, ariaLabel:'GPS point details' });
       pointInfoWindow.addListener('closeclick', () => { pointInfoPinned = false; });
       map.addListener('click', () => { pointInfoPinned = false; pointInfoWindow.close(); });
       const firstPoint = route[0] || fallback;
