@@ -60,6 +60,7 @@
     const assignedDayColors = new Map();
     const routeDayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit' });
     let historyTruncated = false;
+    let lastLiveGpsPacket = '';
     const MIN_ROUTE_POINT_METERS = 3;
     const ROAD_DISTANCE_INTERVAL_MS = 30000;
     let traceMeters = 0;
@@ -253,15 +254,23 @@
       rollNumber('distance', distance.cm, { decimals: 1, suffix: ' cm' }); setLiveText('distanceStatus', value(distance.status));
       setLiveText('gpsFix', gps.fix ? 'FIX ACQUIRED' : 'NO FIX'); setLiveText('gpsPosition', gps.fix ? `${value(gps.lat)}, ${value(gps.lng)}` : 'GPS coordinates unavailable');
       rollNumber('satellites', gps.satellites, { suffix: ' satellites' }); setLiveText('gpsQuality', `HDOP ${value(gps.hdop)} · Alt ${value(gps.alt_m, ' m')}`);
-      rollNumber('speed', gps.speed_kmph, { decimals: 1, suffix: ' km/h' }); setLiveText('course', `Course ${value(gps.course_deg, '°')} · GPS UTC ${value(gps.utc)}`);
+      if (d.server_gps?.valid && Number.isFinite(d.server_gps.speed_kmph)) rollNumber('speed', d.server_gps.speed_kmph, { decimals: 1, suffix: ' km/h' });
+      else { const rolling = rollingValues.get('speed'); if (rolling) cancelAnimationFrame(rolling.frame); rollingValues.delete('speed'); setLiveText('speed', '—'); }
+      setLiveText('course', `GPS ${value(d.server_gps?.motion)} · Raw ${value(gps.speed_kmph, ' km/h')} · UTC ${value(gps.utc)}`);
       setLiveText('device', `Boot ${value(d.boot)} · #${value(d.seq)}`); setLiveText('server', `${value(server.received_count)} packets since start`);
       const packetAgeSeconds = d.received ? Math.max(0, (Date.now() - new Date(d.received)) / 1000) : 99;
       const gpsConfidence = gps.fix ? Math.max(5, Math.min(100, 100 - (Number(gps.hdop) || 5) * 15)) : 0;
       setGauge('gpsGauge', 'gpsGaugeValue', gpsConfidence, `${Math.round(gpsConfidence)}%`);
       setGauge('freshGauge', 'freshGaugeValue', 100 - packetAgeSeconds * 20, packetAgeSeconds < 1 ? 'NOW' : `${Math.round(packetAgeSeconds)}s`);
-      setGauge('speedGauge', 'speedGaugeValue', Number(gps.speed_kmph) / 0.6, `${Number(gps.speed_kmph || 0).toFixed(1)}`);
+      const filteredSpeed = d.server_gps?.valid && Number.isFinite(d.server_gps.speed_kmph) ? d.server_gps.speed_kmph : null;
+      setGauge('speedGauge', 'speedGaugeValue', filteredSpeed === null ? 0 : filteredSpeed / 0.6, filteredSpeed === null ? '—' : filteredSpeed.toFixed(1));
       addSample(d, distance, gps);
-      if (gps.fix && Number.isFinite(gps.lat) && Number.isFinite(gps.lng) && d.received) recordPosition({ lat: gps.lat, lng: gps.lng, received: d.received });
+      const filtered = d.server_gps;
+      const packetKey = `${d.device_id || 'legacy'}:${d.boot}:${d.seq}:${d.received}`;
+      if (packetKey !== lastLiveGpsPacket && filtered?.valid && Number.isFinite(filtered.lat) && Number.isFinite(filtered.lng) && d.received) {
+        lastLiveGpsPacket = packetKey;
+        recordPosition({ lat:filtered.lat, lng:filtered.lng, received:d.received, device_id:d.device_id || 'legacy', break_before:filtered.break_before, segment:`live:${server.started_at}:${filtered.segment}`, motion:filtered.motion });
+      }
       $('raw').textContent = JSON.stringify(data, null, 2);
     }
     function distanceBetween(a, b) {
@@ -303,14 +312,19 @@
       for (const overlay of dayOverlays) overlay.setMap(null);
       dayOverlays.length = 0;
       const groups = new Map();
+      let previous = null;
       for (const point of route) {
         const day = routeDay(point.received);
-        if (!selectedDays.has(day)) continue;
-        if (!groups.has(day)) groups.set(day, []);
-        groups.get(day).push({ lat:point.lat, lng:point.lng });
+        if (!selectedDays.has(day)) { previous = null; continue; }
+        if (!previous || point.break_before || point.segment !== previous.segment || point.device_id !== previous.device_id || day !== routeDay(previous.received)) {
+          const key = `${day}|${groups.size}`; groups.set(key, []);
+        }
+        const group = [...groups.values()].at(-1);
+        group.push({ lat:point.lat, lng:point.lng }); previous = point;
       }
       const bounds = new google.maps.LatLngBounds(); let count = 0, onlyPoint;
-      for (const [day, points] of groups) {
+      for (const [key, points] of groups) {
+        const day = key.split('|')[0];
         const color = dayColor(day);
         dayOverlays.push(new google.maps.Polyline({ map, path:points, geodesic:true, strokeColor:color, strokeOpacity:.9, strokeWeight:5,
           icons:[{ icon:{ path:google.maps.SymbolPath.CIRCLE, scale:2.8, fillColor:color, fillOpacity:1, strokeColor:color, strokeWeight:1 }, offset:'0', repeat:'30px' }] }));
@@ -325,8 +339,9 @@
     function recordPosition(position, deferRender = false) {
       const last = route.at(-1);
       if (!routeDay(position.received)) return;
-      if (last && routeDay(last.received) === routeDay(position.received) && distanceBetween(last, position) < MIN_ROUTE_POINT_METERS) return;
-      if (last && routeDay(last.received) === routeDay(position.received)) traceMeters += distanceBetween(last, position);
+      const newSegment = !last || position.break_before || position.segment !== last.segment || position.device_id !== last.device_id || routeDay(last.received) !== routeDay(position.received);
+      if (!newSegment && distanceBetween(last, position) < MIN_ROUTE_POINT_METERS) return;
+      if (!newSegment) traceMeters += distanceBetween(last, position);
       route.push(position);
       if (deferRender) return;
       rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
@@ -380,7 +395,7 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const history = await response.json();
         historyTruncated = (history.points || []).length >= 20000;
-        for (const point of history.points || []) recordPosition({ lat: point.lat, lng: point.lng, received: point.received }, true);
+        for (const point of history.points || []) recordPosition({ lat: point.lat, lng: point.lng, received: point.received, device_id:point.device_id || 'legacy', break_before:point.break_before, segment:`history:${point.segment}`, motion:point.motion }, true);
         rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
         if (route.length) selectedDays.add(routeDay(route.at(-1).received));
         updateDayControls();
