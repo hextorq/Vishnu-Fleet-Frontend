@@ -44,7 +44,7 @@
       <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="speedGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="speedGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">KM/H</text></svg><div class="gauge-caption">Speed scale</div></div>
     </div></section>
   </section>
-  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use India time (IST). Colours identify each day. S marks the first selected point; lines break at unreliable GPS or connection gaps.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
+  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use IST. Coloured dots are quality-passing raw GPS samples and may still drift. Lines show the filtered route and break at gaps; S marks the first selected point.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
   <section class="panel timeline-panel"><div class="panel-title"><h2>Transmission timeline</h2><span id="timelineStatus">Loading latest packet records…</span></div><div class="timeline-scroll"><table class="timeline-table"><thead><tr><th>Server received</th><th>Device GPS UTC</th><th>Boot / sequence</th><th>Receive interval</th><th>Device uptime</th></tr></thead><tbody id="packetRows"><tr><td colspan="5">Loading packet timeline…</td></tr></tbody></table></div><p class="timeline-note">Receive interval is the elapsed time between consecutive packets arriving at the server. It highlights delayed packets and connection gaps.</p></section>
   <details class="panel raw-panel"><summary>Inspect latest raw telemetry payload</summary><pre id="raw">Waiting for telemetry…</pre></details>
   </div>
@@ -58,6 +58,7 @@
     const dayOverlays = [];
     const dayColors = ['#45d9fa','#ffb454','#a68cff','#55e6a5','#ff7399','#f8df6d','#66a5ff','#ed96f3','#f59066','#a6e36c'];
     const assignedDayColors = new Map();
+    const reliablePoints = new Map(), reliablePointKeys = new Set(), pointLayers = new Map();
     const routeDayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit' });
     let historyTruncated = false;
     let lastLiveGpsPacket = '';
@@ -270,6 +271,7 @@
       const packetKey = `${d.device_id || 'legacy'}:${d.boot}:${d.seq}:${d.received}`;
       if (packetKey !== lastLiveGpsPacket && filtered?.valid && Number.isFinite(filtered.lat) && Number.isFinite(filtered.lng) && d.received) {
         lastLiveGpsPacket = packetKey;
+        addReliablePoint({ lat:gps.lat, lng:gps.lng, received:d.received, device_id:d.device_id || 'legacy' });
         recordPosition({ lat:filtered.lat, lng:filtered.lng, received:d.received, device_id:d.device_id || 'legacy', break_before:filtered.break_before, segment:`live:${server.started_at}:${filtered.segment}`, motion:filtered.motion });
       }
       $('raw').textContent = JSON.stringify(data, null, 2);
@@ -294,6 +296,28 @@
       }
       return assignedDayColors.get(day);
     }
+    function addReliablePoint(point) {
+      const day = routeDay(point.received);
+      if (!day || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return;
+      const key = `${point.device_id}:${point.received}`;
+      if (reliablePointKeys.has(key)) return;
+      reliablePointKeys.add(key);
+      if (!reliablePoints.has(day)) reliablePoints.set(day, []);
+      reliablePoints.get(day).push(point);
+      const layer = pointLayers.get(day);
+      if (layer) layer.add({ geometry:new google.maps.Data.Point({lat:point.lat, lng:point.lng}) });
+    }
+    function syncReliablePointLayers() {
+      if (!map) return;
+      for (const [day, layer] of pointLayers) layer.setMap(selectedDays.has(day) ? map : null);
+      for (const day of selectedDays) {
+        if (pointLayers.has(day) || !reliablePoints.has(day)) continue;
+        const layer = new google.maps.Data();
+        layer.setStyle({ clickable:false, icon:{ path:google.maps.SymbolPath.CIRCLE, scale:3.2, fillColor:dayColor(day), fillOpacity:.85, strokeColor:'#ffffff', strokeWeight:0.7 } });
+        for (const point of reliablePoints.get(day)) layer.add({ geometry:new google.maps.Data.Point({lat:point.lat, lng:point.lng}) });
+        layer.setMap(map); pointLayers.set(day, layer);
+      }
+    }
     function updateDayControls() {
       const days = [...new Set(route.map((point) => routeDay(point.received)).filter(Boolean))].sort().reverse();
       const list = $('dayList'); list.replaceChildren();
@@ -310,6 +334,7 @@
     }
     function drawDayRoutes(fit = false) {
       if (!map) return;
+      syncReliablePointLayers();
       for (const overlay of dayOverlays) overlay.setMap(null);
       dayOverlays.length = 0;
       const groups = new Map();
@@ -400,7 +425,10 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const history = await response.json();
         historyTruncated = (history.points || []).length >= 20000;
-        for (const point of history.points || []) recordPosition({ lat: point.lat, lng: point.lng, received: point.received, device_id:point.device_id || 'legacy', break_before:point.break_before, segment:`history:${point.segment}`, motion:point.motion }, true);
+        for (const point of history.points || []) {
+          addReliablePoint({ lat:point.raw_lat, lng:point.raw_lng, received:point.received, device_id:point.device_id || 'legacy' });
+          recordPosition({ lat:point.lat, lng:point.lng, received:point.received, device_id:point.device_id || 'legacy', break_before:point.break_before, segment:`history:${point.segment}`, motion:point.motion }, true);
+        }
         rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
         if (route.length) selectedDays.add(routeDay(route.at(-1).received));
         updateDayControls();
