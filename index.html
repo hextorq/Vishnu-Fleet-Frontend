@@ -44,7 +44,7 @@
       <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="speedGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="speedGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">KM/H</text></svg><div class="gauge-caption">Speed scale</div></div>
     </div></section>
   </section>
-  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use India time (IST). Colours identify each day.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
+  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use IST. Colours identify each day; blue circles group nearby points, not GPS accuracy.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
   <section class="panel timeline-panel"><div class="panel-title"><h2>Transmission timeline</h2><span id="timelineStatus">Loading latest packet records…</span></div><div class="timeline-scroll"><table class="timeline-table"><thead><tr><th>Server received</th><th>Device GPS UTC</th><th>Boot / sequence</th><th>Receive interval</th><th>Device uptime</th></tr></thead><tbody id="packetRows"><tr><td colspan="5">Loading packet timeline…</td></tr></tbody></table></div><p class="timeline-note">Receive interval is the elapsed time between consecutive packets arriving at the server. It highlights delayed packets and connection gaps.</p></section>
   <details class="panel raw-panel"><summary>Inspect latest raw telemetry payload</summary><pre id="raw">Waiting for telemetry…</pre></details>
   </div>
@@ -307,6 +307,39 @@
       }
       $('dayStatus').textContent = historyTruncated ? 'Showing the latest 20,000 GPS records only; older history may be missing.' : 'Showing saved GPS history returned by the server.';
     }
+    // Visual grouping only: distance calculations and the stored route are unchanged.
+    function groupNearbyPoints(groups) {
+      const radius = 20, minimum = 5, cells = new Map(), clusters = [];
+      for (const [key, points] of groups) {
+        const day = key.split('|')[0];
+        for (const point of points) {
+          const latCell = Math.floor(point.lat * 111320 / radius);
+          const lngCell = Math.floor(point.lng * 111320 * Math.cos(point.lat * Math.PI / 180) / radius);
+          let cluster = null;
+          for (let dx = -1; dx <= 1 && !cluster; dx++) for (let dy = -1; dy <= 1 && !cluster; dy++) {
+            const candidates = cells.get(`${day}:${latCell + dx}:${lngCell + dy}`) || [];
+            cluster = candidates.find((candidate) => distanceBetween(candidate.anchor, point) <= radius) || null;
+          }
+          if (!cluster) {
+            cluster = { anchor:point, points:[], day };
+            clusters.push(cluster);
+            const cellKey = `${day}:${latCell}:${lngCell}`;
+            if (!cells.has(cellKey)) cells.set(cellKey, []);
+            cells.get(cellKey).push(cluster);
+          }
+          cluster.points.push(point); point.visualCluster = cluster;
+        }
+      }
+      for (const cluster of clusters) {
+        if (cluster.points.length < minimum) continue;
+        cluster.center = {
+          lat:cluster.points.reduce((sum, point) => sum + point.lat, 0) / cluster.points.length,
+          lng:cluster.points.reduce((sum, point) => sum + point.lng, 0) / cluster.points.length,
+        };
+        cluster.radius = Math.max(8, ...cluster.points.map((point) => distanceBetween(cluster.center, point)));
+      }
+      return clusters.filter((cluster) => cluster.center);
+    }
     function drawDayRoutes(fit = false) {
       if (!map) return;
       for (const overlay of dayOverlays) overlay.setMap(null);
@@ -322,13 +355,21 @@
         const group = [...groups.values()].at(-1);
         group.push({ lat:point.lat, lng:point.lng }); previous = point;
       }
+      const clusters = groupNearbyPoints(groups);
+      for (const cluster of clusters) dayOverlays.push(new google.maps.Circle({ map, center:cluster.center, radius:cluster.radius,
+        fillColor:'#4285f4', fillOpacity:.18, strokeColor:'#4285f4', strokeOpacity:.8, strokeWeight:2, clickable:false }));
       const bounds = new google.maps.LatLngBounds(); let count = 0, onlyPoint;
       for (const [key, points] of groups) {
         const day = key.split('|')[0];
         const color = dayColor(day);
-        dayOverlays.push(new google.maps.Polyline({ map, path:points, geodesic:true, strokeColor:color, strokeOpacity:.9, strokeWeight:5,
+        const path = [];
+        for (const point of points) {
+          const display = point.visualCluster.center || point;
+          if (!path.length || path.at(-1).lat !== display.lat || path.at(-1).lng !== display.lng) path.push(display);
+        }
+        dayOverlays.push(new google.maps.Polyline({ map, path, geodesic:true, strokeColor:color, strokeOpacity:.9, strokeWeight:5,
           icons:[{ icon:{ path:google.maps.SymbolPath.CIRCLE, scale:2.8, fillColor:color, fillOpacity:1, strokeColor:color, strokeWeight:1 }, offset:'0', repeat:'30px' }] }));
-        if (points.length === 1) dayOverlays.push(new google.maps.Marker({ map, position:points[0], title:day, icon:{path:google.maps.SymbolPath.CIRCLE, scale:5, fillColor:color, fillOpacity:1, strokeColor:'#ffffff', strokeWeight:1} }));
+        if (path.length === 1 && !points[0].visualCluster.center) dayOverlays.push(new google.maps.Marker({ map, position:path[0], title:day, icon:{path:google.maps.SymbolPath.CIRCLE, scale:5, fillColor:color, fillOpacity:1, strokeColor:'#ffffff', strokeWeight:1} }));
         for (const point of points) { bounds.extend(point); onlyPoint = point; count++; }
       }
       if (fit && count > 1) map.fitBounds(bounds, 48);
