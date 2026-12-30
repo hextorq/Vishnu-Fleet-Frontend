@@ -34,6 +34,7 @@
     <section class="card"><div class="label">Device / server</div><div class="value" id="device">—</div><div class="small" id="server">—</div></section>
     <section class="card"><div class="label">Route distance</div><div class="value" id="traceDistance">0.00 km</div><div class="small" id="roadDistance">Loading saved route history…</div></section>
   </main>
+  <section class="panel" style="margin-top:14px" aria-labelledby="fuelTitle"><div class="panel-title"><h2 id="fuelTitle">Fuel level</h2><span>Tracker calibration</span></div><div style="display:flex;align-items:center;gap:22px;flex-wrap:wrap"><svg class="gauge" viewBox="0 0 100 100" role="img" aria-label="Fuel level gauge"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="fuelGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="fuelGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">FUEL</text></svg><div><div class="value" id="fuelLitres">—</div><div class="small" id="fuelStatus" role="status">Waiting for fuel telemetry</div><div class="small" id="fuelDetails">—</div></div></div></section>
   <section class="layout">
     <section class="panel"><div class="panel-title"><h2>Live telemetry trend</h2><span>Last 60 sensor readings</span></div><canvas id="telemetryChart" aria-label="Live telemetry chart: distance in centimetres and speed in kilometres per hour over time"></canvas></section>
     <section class="panel"><div class="panel-title"><h2>Fleet health</h2><span>Real-time quality</span></div><div class="gauge-grid">
@@ -142,6 +143,18 @@
       $(gaugeID).style.strokeDashoffset = 251.2 - (251.2 * safePercent / 100);
       setLiveText(valueID, label);
     }
+    function renderFuel(fuel, received) {
+      const fresh = received && Number.isFinite(Date.parse(received)) && Date.now() - Date.parse(received) < 30000;
+      const valid = fresh && fuel && fuel.valid === true;
+      const litres = valid && typeof fuel.litres === 'number' && Number.isFinite(fuel.litres) && fuel.litres >= 0 ? fuel.litres : null;
+      const percent = valid && typeof fuel.percent === 'number' && Number.isFinite(fuel.percent) && fuel.percent >= 0 && fuel.percent <= 100 ? fuel.percent : null;
+      setGauge('fuelGauge', 'fuelGaugeValue', percent ?? 0, percent === null ? '—' : `${percent.toFixed(1)}%`);
+      setLiveText('fuelLitres', litres === null ? '—' : `${litres.toFixed(2)} L`);
+      const status = !fresh ? 'Fuel data is stale or unavailable' : !fuel ? 'Tracker has not supplied fuel data' : !valid ? 'Fuel unavailable — check calibration and sensor' : fuel.extrapolated ? 'Estimated beyond measured calibration points' : fuel.below_empty ? 'Below calibrated empty level' : 'Calibrated reading';
+      setLiveText('fuelStatus', status);
+      const mm = typeof fuel?.filtered_mm === 'number' && Number.isFinite(fuel.filtered_mm) && fuel.filtered_mm >= 0 ? `${fuel.filtered_mm} mm` : '—';
+      setLiveText('fuelDetails', `Filtered sensor distance: ${mm} · Calibration revision: ${value(fuel?.calibration_revision)}`);
+    }
     function addSample(d, distance, gps) {
       const key = `${d.boot}-${d.seq}`;
       if (!d.seq || key === lastSampleKey) return;
@@ -227,6 +240,7 @@
     function render(data) {
       const d = data.latest || {};
       const distance = d.distance || {}, gps = d.gps || {}, server = data.server || {};
+      renderFuel(d.fuel, d.received);
       $('state').textContent = 'LIVE'; $('state').className = 'ok';
       setLiveText('packetAge', age(d.received)); setLiveText('receivedAt', d.received ? new Date(d.received).toLocaleString() : 'Waiting for data');
       rollNumber('distance', distance.cm, { decimals: 1, suffix: ' cm' }); setLiveText('distanceStatus', value(distance.status));
@@ -330,6 +344,7 @@
         render(await response.json());
       } catch (error) {
         $('state').textContent = 'OFFLINE'; $('state').className = 'error';
+        renderFuel(null, null);
         $('raw').textContent = `Unable to load live telemetry: ${error.message}`;
       }
     }
