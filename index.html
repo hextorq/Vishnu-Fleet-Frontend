@@ -17,7 +17,6 @@
     #telemetryChart { display: block; width: 100%; height: 300px; } .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }.gauge-card { padding: 12px 5px; text-align: center; }.gauge { width: 112px; max-width: 100%; }.gauge-track { fill: none; stroke: #273651; stroke-width: 10; }.gauge-progress { fill: none; stroke: url(#gaugeGradient); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 251.2; stroke-dashoffset: 251.2; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .5s ease; }.gauge-value { fill: #f1f6ff; font-size: 16px; font-weight: 800; text-anchor: middle; }.gauge-label { fill: #8fa2c4; font-size: 8px; letter-spacing: .8px; text-anchor: middle; text-transform: uppercase; }.gauge-caption { color: #94a7c9; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
     .map-panel { margin-top: 14px; padding: 0; overflow: hidden; }.map-head { padding: 19px 19px 0; } #map { height: 470px; margin-top: 14px; background: #111a2f; }.timeline-panel { margin-top: 14px; }.timeline-scroll { overflow-x: auto; border: 1px solid #263858; border-radius: 12px; background: #080d1a; }.timeline-table { width: 100%; min-width: 740px; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }.timeline-table th { padding: 11px 14px; color: #7f93b9; font-size: .66rem; letter-spacing: .11em; text-align: left; text-transform: uppercase; background: #101a2e; }.timeline-table td { padding: 12px 14px; border-top: 1px solid #1d2b46; color: #c6d5ed; }.timeline-table tr:hover td { background: #15233c; }.timeline-table .gap-good { color: #7ff5cf; font-weight: 750; }.timeline-table .gap-warn { color: #ffd37b; font-weight: 750; }.timeline-table .gap-bad { color: #ff9baa; font-weight: 750; }.timeline-note { margin: 11px 0 0; color: #8194b8; font-size: .76rem; } details { margin-top: 14px; } summary { cursor: pointer; color: #9db3da; font-weight: 700; }.raw-panel { padding: 18px; } pre { margin: 14px 0 0; max-height: 360px; overflow: auto; background: #080d1a; border: 1px solid #263858; border-radius: 12px; padding: 16px; color: #b9d6e9; line-height: 1.45; font-size: .78rem; }
     .day-controls { padding: 0 19px; }.day-list { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }.day-choice { display:flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid #304264; border-radius:9px; background:#101a2e; color:#d7e6fa; font-size:.8rem; cursor:pointer; }.day-choice input { accent-color:#54e6ff; }.day-dot { width:10px; height:10px; border-radius:50%; flex:none; }.day-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }.day-actions button { color:#cde7ff; border:1px solid #304264; background:#182841; border-radius:8px; padding:6px 10px; cursor:pointer; }.day-note { color:#9aacc9; font-size:.76rem; line-height:1.4; }
-    .gm-style .gm-style-iw-c { padding:0 !important; border-radius:14px; }.gm-style .gm-style-iw-d { overflow:auto !important; }.point-tooltip { color:#172033; background:#fff; font:13px/1.45 system-ui,sans-serif; width: min(260px, 70vw); padding:14px 16px; }.point-tooltip-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }.point-tooltip-title { font-size:14px; font-weight:750; }.point-tooltip-close { display:grid; place-items:center; width:28px; height:28px; border:0; border-radius:7px; background:#edf2f8; color:#334155; font-size:20px; line-height:1; cursor:pointer; flex:none; }.point-tooltip-close:focus-visible { outline:2px solid #2775ff; outline-offset:2px; }.point-tooltip-row { margin-top:4px; overflow-wrap:anywhere; }
     @media (max-width: 820px) { body { padding: 18px; }.hero, .layout { grid-template-columns: 1fr; display: grid; }.hero { gap: 12px; } #map { height: 380px; } }
   </style>
 </head>
@@ -45,7 +44,7 @@
       <div class="gauge-card"><svg class="gauge" viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="40"/><circle class="gauge-progress" id="speedGauge" cx="50" cy="50" r="40"/><text class="gauge-value" id="speedGaugeValue" x="50" y="49">—</text><text class="gauge-label" x="50" y="63">KM/H</text></svg><div class="gauge-caption">Speed scale</div></div>
     </div></section>
   </section>
-  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use IST. Dots are spaced at least 5 m from the previous dot; tap one for fuel and time. Lines break at GPS gaps.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div class="day-actions"><button id="rotateLeft" type="button" aria-label="Rotate map left">↶ Rotate left</button><button id="rotateNorth" type="button">North up</button><button id="rotateRight" type="button" aria-label="Rotate map right">↷ Rotate right</button><span id="rotationStatus" class="day-note">Two-finger rotation may also work on supported devices.</span></div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
+  <section class="panel map-panel"><div class="map-head panel-title"><h2>Live route intelligence</h2><span>Choose one or more days</span></div><div class="day-controls"><div class="day-actions"><button id="selectAllDays" type="button">Select all days</button><button id="clearDays" type="button">Clear selection</button><span class="day-note">Dates use IST. Filtered route lines break at GPS gaps.</span></div><div id="dayList" class="day-list" aria-label="Select route days">Loading available days…</div><div class="day-actions"><button id="rotateLeft" type="button" aria-label="Rotate map left">↶ Rotate left</button><button id="rotateNorth" type="button">North up</button><button id="rotateRight" type="button" aria-label="Rotate map right">↷ Rotate right</button><span id="rotationStatus" class="day-note">Two-finger rotation may also work on supported devices.</span></div><div id="dayStatus" class="day-note" role="status"></div></div><div id="map" aria-label="Live GPS location map"></div></section>
   <section class="panel timeline-panel"><div class="panel-title"><h2>Transmission timeline</h2><span id="timelineStatus">Loading latest packet records…</span></div><div class="timeline-scroll"><table class="timeline-table"><thead><tr><th>Server received</th><th>Device GPS UTC</th><th>Boot / sequence</th><th>Receive interval</th><th>Device uptime</th></tr></thead><tbody id="packetRows"><tr><td colspan="5">Loading packet timeline…</td></tr></tbody></table></div><p class="timeline-note">Receive interval is the elapsed time between consecutive packets arriving at the server. It highlights delayed packets and connection gaps.</p></section>
   <details class="panel raw-panel"><summary>Inspect latest raw telemetry payload</summary><pre id="raw">Waiting for telemetry…</pre></details>
   </div>
@@ -53,9 +52,8 @@
   <script>
     const API_BASE = 'https://api.hextorq.tech/vishnu-fleet';
     const $ = (id) => document.getElementById(id);
-    let map, marker, startMarker, distanceService, pointInfoWindow;
+    let map, marker, startMarker, distanceService;
     let markerVisible = false, startMarkerVisible = false, lastStartKey = '';
-    let pointInfoPinned = false;
     let routeDrawTimer = null;
     const route = [];
     const selectedDays = new Set();
@@ -63,10 +61,7 @@
     const dayOverlays = new Map();
     const dayColors = ['#45d9fa','#ffb454','#a68cff','#55e6a5','#ff7399','#f8df6d','#66a5ff','#ed96f3','#f59066','#a6e36c'];
     const assignedDayColors = new Map();
-    const reliablePoints = new Map(), reliablePointKeys = new Set(), pointLayers = new Map();
-    const lastDisplayedDot = new Map();
     const pendingRouteBreaks = new Set();
-    const MIN_DISPLAY_POINT_METERS = 5, DOT_MIN_ZOOM = 18;
     const routeDayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit' });
     let historyTruncated = false;
     let lastLiveGpsPacket = '';
@@ -307,66 +302,6 @@
       }
       return assignedDayColors.get(day);
     }
-    function addReliablePoint(point) {
-      const day = point.day || routeDay(point.received);
-      if (!day || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return;
-      const key = `${point.device_id}:${point.received}`;
-      if (reliablePointKeys.has(key)) return;
-      const dotKey = `${point.device_id}:${day}`;
-      const previousDot = lastDisplayedDot.get(dotKey);
-      if (previousDot && distanceBetween(previousDot, point) < MIN_DISPLAY_POINT_METERS) return;
-      reliablePointKeys.add(key);
-      lastDisplayedDot.set(dotKey, point);
-      if (!reliablePoints.has(day)) reliablePoints.set(day, []);
-      reliablePoints.get(day).push(point);
-      const layer = pointLayers.get(day);
-      if (layer) addPointFeature(layer, point);
-    }
-    function addPointFeature(layer, point) {
-      layer.add({ geometry:new google.maps.Data.Point({lat:point.lat, lng:point.lng}), properties:{ received:point.received, fuel_valid:point.fuel_valid, fuel_litres:point.fuel_litres ?? null, fuel_percent:point.fuel_percent ?? null, fuel_extrapolated:point.fuel_extrapolated === true } });
-    }
-    function showPointInfo(event) {
-      if (!pointInfoWindow || !event.latLng) return;
-      const feature = event.feature, received = feature.getProperty('received');
-      const date = new Date(received);
-      const time = Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', dateStyle:'medium', timeStyle:'medium' }).format(date) + ' IST' : 'Unavailable';
-      const valid = feature.getProperty('fuel_valid') === true;
-      const litres = feature.getProperty('fuel_litres'), percent = feature.getProperty('fuel_percent');
-      const container = document.createElement('div');
-      container.className = 'point-tooltip';
-      const header = document.createElement('div'); header.className = 'point-tooltip-head';
-      const title = document.createElement('strong'); title.className = 'point-tooltip-title'; title.textContent = 'Filtered route sample';
-      const close = document.createElement('button'); close.type = 'button'; close.className = 'point-tooltip-close'; close.setAttribute('aria-label', 'Close point details'); close.textContent = '×';
-      close.addEventListener('click', (e) => { e.stopPropagation(); pointInfoPinned = false; pointInfoWindow.close(); });
-      header.append(title, close); container.append(header);
-      for (const text of [`Server received: ${time}`, `Fuel: ${valid && typeof litres === 'number' && Number.isFinite(litres) && litres >= 0 ? litres.toFixed(2) + ' L' : 'Unavailable'}`, `Fuel level: ${valid && typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 && percent <= 100 ? percent.toFixed(1) + '%' : 'Unavailable'}`, ...(valid && feature.getProperty('fuel_extrapolated') ? ['Fuel value is extrapolated'] : [])]) {
-        const row = document.createElement('div'); row.className = 'point-tooltip-row'; row.textContent = text; container.append(row);
-      }
-      pointInfoWindow.setContent(container); pointInfoWindow.setPosition(event.latLng); pointInfoWindow.open({ map, shouldFocus:false });
-    }
-    function syncReliablePointLayers() {
-      if (!map) return;
-      if ((map.getZoom() || 0) < DOT_MIN_ZOOM) {
-        for (const layer of pointLayers.values()) layer.setMap(null);
-        pointLayers.clear();
-        if (!pointInfoPinned) pointInfoWindow?.close();
-        return;
-      }
-      for (const [day, layer] of pointLayers) {
-        const visible = selectedDays.has(day);
-        if (layer.fleetVisible !== visible) { layer.setMap(visible ? map : null); layer.fleetVisible = visible; }
-      }
-      for (const day of selectedDays) {
-        if (pointLayers.has(day) || !reliablePoints.has(day)) continue;
-        const layer = new google.maps.Data();
-        layer.setStyle({ clickable:true, icon:{ path:google.maps.SymbolPath.CIRCLE, scale:4, fillColor:dayColor(day), fillOpacity:.85, strokeColor:'#ffffff', strokeWeight:0.7 } });
-        layer.addListener('mouseover', (event) => { if (!pointInfoPinned) showPointInfo(event); });
-        layer.addListener('mouseout', () => { if (!pointInfoPinned) pointInfoWindow?.close(); });
-        layer.addListener('click', (event) => { pointInfoPinned = true; showPointInfo(event); });
-        for (const point of reliablePoints.get(day)) addPointFeature(layer, point);
-        layer.setMap(map); layer.fleetVisible = true; pointLayers.set(day, layer);
-      }
-    }
     function updateDayControls() {
       const days = availableDays;
       const list = $('dayList'); list.replaceChildren();
@@ -379,11 +314,10 @@
         const text = document.createElement('span'); text.textContent = day;
         label.append(input, dot, text); list.append(label);
       }
-      $('dayStatus').textContent = historyTruncated ? 'Showing the latest 20,000 GPS records for the selected days; earlier points may be missing.' : 'Only selected days are loaded. Zoom in closely to see dots.';
+      $('dayStatus').textContent = historyTruncated ? 'Showing the latest 20,000 GPS records for the selected days; earlier points may be missing.' : 'Only selected days are loaded.';
     }
     function drawDayRoutes(fit = false) {
       if (!map) return;
-      syncReliablePointLayers();
       const groups = new Map();
       let previous = null, group = null;
       for (const point of route) {
@@ -454,7 +388,6 @@
       if (newSegment) position.break_before = true;
       pendingRouteBreaks.delete(deviceKey);
       route.push(position);
-      addReliablePoint(position);
       if (deferRender) return;
       rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
       updateMap(position, last);
@@ -506,10 +439,6 @@
         if (type === 'VECTOR') $('rotationStatus').textContent = 'Use the buttons or rotate with two fingers.';
         else if (type !== 'UNINITIALIZED') $('rotationStatus').textContent = 'Map rotation is unavailable on this device or browser.';
       });
-      map.addListener('zoom_changed', syncReliablePointLayers);
-      pointInfoWindow = new google.maps.InfoWindow({ headerDisabled:true, disableAutoPan:true, ariaLabel:'GPS point details' });
-      pointInfoWindow.addListener('closeclick', () => { pointInfoPinned = false; });
-      map.addListener('click', () => { pointInfoPinned = false; pointInfoWindow.close(); });
       const firstPoint = route[0] || fallback;
       marker = new google.maps.Marker({ map: route.length ? map : null, position: route.at(-1) || fallback, title: 'Last known GPS position' });
       markerVisible = !!route.length;
@@ -529,8 +458,7 @@
         if (routeDrawTimer) { clearTimeout(routeDrawTimer); routeDrawTimer = null; }
         for (const overlay of dayOverlays.values()) overlay.line.setMap(null);
         dayOverlays.clear();
-        for (const layer of pointLayers.values()) layer.setMap(null);
-        pointLayers.clear(); reliablePoints.clear(); reliablePointKeys.clear(); lastDisplayedDot.clear(); pendingRouteBreaks.clear();
+        pendingRouteBreaks.clear();
         route.length = 0; traceMeters = 0; liveGroupKey = null; lastLiveGpsPacket = '';
         historyTruncated = history.truncated === true;
         for (const point of history.points || []) {
