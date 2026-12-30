@@ -59,13 +59,14 @@
     let routeDrawTimer = null;
     const route = [];
     const selectedDays = new Set();
+    let availableDays = [], historyRequest = 0, loadingHistory = false, liveGroupKey = null;
     const dayOverlays = new Map();
     const dayColors = ['#45d9fa','#ffb454','#a68cff','#55e6a5','#ff7399','#f8df6d','#66a5ff','#ed96f3','#f59066','#a6e36c'];
     const assignedDayColors = new Map();
     const reliablePoints = new Map(), reliablePointKeys = new Set(), pointLayers = new Map();
     const lastDisplayedDot = new Map();
     const pendingRouteBreaks = new Set();
-    const MIN_DISPLAY_POINT_METERS = 5;
+    const MIN_DISPLAY_POINT_METERS = 5, DOT_MIN_ZOOM = 18;
     const routeDayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit' });
     let historyTruncated = false;
     let lastLiveGpsPacket = '';
@@ -277,8 +278,10 @@
       addSample(d, distance, gps);
       const filtered = d.server_gps;
       if (marker) marker.setTitle(filtered?.valid ? 'Latest filtered GPS position' : 'Last known GPS position (GPS unavailable)');
+      const liveDay = routeDay(d.received);
+      if (historyLoaded && liveDay && filtered?.valid && !availableDays.includes(liveDay)) { availableDays = [liveDay, ...availableDays].sort().reverse(); updateDayControls(); }
       const packetKey = `${d.device_id || 'legacy'}:${d.boot}:${d.seq}:${d.received}`;
-      if (packetKey !== lastLiveGpsPacket && filtered?.valid && Number.isFinite(filtered.lat) && Number.isFinite(filtered.lng) && d.received) {
+      if (!loadingHistory && selectedDays.has(routeDay(d.received)) && packetKey !== lastLiveGpsPacket && filtered?.valid && Number.isFinite(filtered.lat) && Number.isFinite(filtered.lng) && d.received) {
         lastLiveGpsPacket = packetKey;
         recordPosition({ lat:filtered.lat, lng:filtered.lng, received:d.received, device_id:d.device_id || 'legacy', break_before:filtered.break_before, segment:`live:${server.started_at}:${filtered.segment}`, motion:filtered.motion, fuel_valid:d.fuel?.valid === true, fuel_litres:d.fuel?.litres, fuel_percent:d.fuel?.percent, fuel_extrapolated:d.fuel?.extrapolated === true });
       }
@@ -343,6 +346,12 @@
     }
     function syncReliablePointLayers() {
       if (!map) return;
+      if ((map.getZoom() || 0) < DOT_MIN_ZOOM) {
+        for (const layer of pointLayers.values()) layer.setMap(null);
+        pointLayers.clear();
+        if (!pointInfoPinned) pointInfoWindow?.close();
+        return;
+      }
       for (const [day, layer] of pointLayers) {
         const visible = selectedDays.has(day);
         if (layer.fleetVisible !== visible) { layer.setMap(visible ? map : null); layer.fleetVisible = visible; }
@@ -359,18 +368,18 @@
       }
     }
     function updateDayControls() {
-      const days = [...new Set(route.map((point) => routeDay(point.received)).filter(Boolean))].sort().reverse();
+      const days = availableDays;
       const list = $('dayList'); list.replaceChildren();
       if (!days.length) { list.textContent = 'No dated GPS points available.'; return; }
       for (const day of days) {
         const label = document.createElement('label'); label.className = 'day-choice';
         const input = document.createElement('input'); input.type = 'checkbox'; input.checked = selectedDays.has(day);
-        input.addEventListener('change', () => { if (input.checked) selectedDays.add(day); else selectedDays.delete(day); drawDayRoutes(true); });
+        input.addEventListener('change', () => { if (input.checked) selectedDays.add(day); else selectedDays.delete(day); loadSelectedHistory(); });
         const dot = document.createElement('span'); dot.className = 'day-dot'; dot.style.background = dayColor(day);
         const text = document.createElement('span'); text.textContent = day;
         label.append(input, dot, text); list.append(label);
       }
-      $('dayStatus').textContent = historyTruncated ? 'Showing the latest 20,000 GPS records only; older history may be missing.' : 'Showing saved GPS history returned by the server.';
+      $('dayStatus').textContent = historyTruncated ? 'Showing the latest 20,000 GPS records for the selected days; earlier points may be missing.' : 'Only selected days are loaded. Zoom in closely to see dots.';
     }
     function drawDayRoutes(fit = false) {
       if (!map) return;
@@ -386,6 +395,7 @@
         }
         group.push({ lat:point.lat, lng:point.lng }); previous = point;
       }
+      liveGroupKey = previous ? [...groups.keys()].at(-1) : null;
       for (const [key, overlay] of dayOverlays) {
         if (!groups.has(key) && overlay.visible) { overlay.line.setMap(null); overlay.visible = false; }
       }
@@ -420,8 +430,8 @@
       if (fit && count > 1) map.fitBounds(bounds, 48);
       else if (fit && count === 1) map.panTo(onlyPoint);
     }
-    $('selectAllDays').addEventListener('click', () => { route.forEach((p) => { const day = routeDay(p.received); if (day) selectedDays.add(day); }); updateDayControls(); drawDayRoutes(true); });
-    $('clearDays').addEventListener('click', () => { selectedDays.clear(); updateDayControls(); drawDayRoutes(); });
+    $('selectAllDays').addEventListener('click', () => { availableDays.forEach(day => selectedDays.add(day)); updateDayControls(); loadSelectedHistory(); });
+    $('clearDays').addEventListener('click', () => { selectedDays.clear(); updateDayControls(); loadSelectedHistory(); });
     function rotateMap(amount) {
       if (!map || map.getRenderingType() !== 'VECTOR') { $('rotationStatus').textContent = 'Rotation is unavailable on this device or browser.'; return; }
       map.setHeading(((map.getHeading() || 0) + amount + 360) % 360);
@@ -447,15 +457,17 @@
       addReliablePoint(position);
       if (deferRender) return;
       rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
-      if (!last || last.day !== position.day) { selectedDays.add(position.day); updateDayControls(); }
-      updateMap(position);
+      updateMap(position, last);
       updateRoadDistance(position);
     }
-    function updateMap(position) {
+    function updateMap(position, previous = null) {
       if (!map || !marker) return;
       if (!markerVisible) { marker.setMap(map); markerVisible = true; }
       marker.setPosition(position);
-      if (!routeDrawTimer) routeDrawTimer = setTimeout(() => { routeDrawTimer = null; drawDayRoutes(); }, 1500);
+      const overlay = dayOverlays.get(liveGroupKey);
+      if (!routeDrawTimer && previous && !position.break_before && previous.segment === position.segment && previous.device_id === position.device_id && previous.day === position.day && overlay && overlay.visible) {
+        overlay.line.getPath().push({ lat:position.lat, lng:position.lng }); overlay.length++;
+      } else if (!routeDrawTimer) routeDrawTimer = setTimeout(() => { routeDrawTimer = null; drawDayRoutes(); }, 1500);
     }
     function fitRouteOnMap() {
       if (!map || !marker || !route.length) return;
@@ -494,6 +506,7 @@
         if (type === 'VECTOR') $('rotationStatus').textContent = 'Use the buttons or rotate with two fingers.';
         else if (type !== 'UNINITIALIZED') $('rotationStatus').textContent = 'Map rotation is unavailable on this device or browser.';
       });
+      map.addListener('zoom_changed', syncReliablePointLayers);
       pointInfoWindow = new google.maps.InfoWindow({ headerDisabled:true, disableAutoPan:true, ariaLabel:'GPS point details' });
       pointInfoWindow.addListener('closeclick', () => { pointInfoPinned = false; });
       map.addListener('click', () => { pointInfoPinned = false; pointInfoWindow.close(); });
@@ -504,27 +517,55 @@
       distanceService = new google.maps.DistanceMatrixService();
       if (route.length) { updateMap(route.at(-1)); if (historyLoaded) fitRouteOnMap(); updateRoadDistance(route.at(-1)); }
     };
-    async function loadRouteHistory() {
+    async function loadSelectedHistory() {
+      const request = ++historyRequest;
+      loadingHistory = true;
+      $('dayStatus').textContent = 'Loading selected days…';
       try {
-        const response = await fetch(API_BASE + '/history?limit=20000', { cache: 'no-store' });
+        const response = await fetch(API_BASE + '/history?limit=20000&days=' + encodeURIComponent([...selectedDays].join(',')), { cache: 'no-store' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const history = await response.json();
-        historyTruncated = (history.points || []).length >= 20000;
+        if (request !== historyRequest) return;
+        if (routeDrawTimer) { clearTimeout(routeDrawTimer); routeDrawTimer = null; }
+        for (const overlay of dayOverlays.values()) overlay.line.setMap(null);
+        dayOverlays.clear();
+        for (const layer of pointLayers.values()) layer.setMap(null);
+        pointLayers.clear(); reliablePoints.clear(); reliablePointKeys.clear(); lastDisplayedDot.clear(); pendingRouteBreaks.clear();
+        route.length = 0; traceMeters = 0; liveGroupKey = null; lastLiveGpsPacket = '';
+        historyTruncated = history.truncated === true;
         for (const point of history.points || []) {
           recordPosition({ lat:point.lat, lng:point.lng, received:point.received, device_id:point.device_id || 'legacy', break_before:point.break_before, segment:`history:${point.segment}`, motion:point.motion, fuel_valid:point.fuel_valid, fuel_litres:point.fuel_litres, fuel_percent:point.fuel_percent, fuel_extrapolated:point.fuel_extrapolated }, true);
         }
         rollNumber('traceDistance', traceMeters / 1000, { decimals: 2, suffix: ' km' });
-        if (route.length) selectedDays.add(routeDay(route.at(-1).received));
         updateDayControls();
         historyLoaded = true;
-        if (!route.length) { $('roadDistance').textContent = 'Road distance from start: no saved GPS route'; return; }
+        if (!route.length) { $('roadDistance').textContent = 'Road distance from start: no selected GPS route'; drawDayRoutes(); return; }
         $('roadDistance').textContent = `${route.length.toLocaleString()} saved GPS points · road distance calculating…`;
         fitRouteOnMap();
         updateRoadDistance(route.at(-1));
       } catch (error) {
+        if (request !== historyRequest) return;
+        drawDayRoutes();
         $('roadDistance').textContent = 'Saved route history unavailable';
-        $('dayList').textContent = 'Could not load route history.';
+        $('dayStatus').textContent = 'Could not load selected route history. Try selecting the days again.';
         console.warn('Could not load route history:', error);
+      } finally {
+        if (request === historyRequest) loadingHistory = false;
+      }
+    }
+    async function loadRouteHistory() {
+      try {
+        const response = await fetch(API_BASE + '/history?list_days=1', { cache:'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const result = await response.json();
+        if (!Array.isArray(result.days)) throw new Error('Day list unavailable');
+        availableDays = result.days;
+        if (availableDays.length) selectedDays.add(availableDays[0]);
+        updateDayControls();
+        await loadSelectedHistory();
+      } catch (error) {
+        $('dayList').textContent = 'Could not load route days.';
+        console.warn('Could not load route days:', error);
       }
     }
     async function refresh() {
